@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { spawn } from 'node:child_process';
+import { withCypressEnvironment } from './process-env.js';
 
 const mode = process.argv[2] === 'open' ? 'open' : 'run';
 const rawCypressArgs = process.argv.slice(3);
@@ -65,7 +66,7 @@ function killProcessTree(pid) {
 }
 
 async function run() {
-  const childEnv = { ...process.env, E2E_TEST: 'true' };
+  const childEnv = withCypressEnvironment({ ...process.env, E2E_TEST: 'true' });
   delete childEnv.ELECTRON_RUN_AS_NODE;
 
   const devServer = spawn('npm', ['run', 'dev'], {

@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process';
+import { withCypressEnvironment } from './process-env.js';
 
 const mode = process.argv[2] === 'open' ? 'open' : 'run';
 const cypressArgs = process.argv.slice(3);
 
-const childEnv = { ...process.env };
+const childEnv = withCypressEnvironment(process.env);
 delete childEnv.ELECTRON_RUN_AS_NODE;
 
 const child = spawn('npx', ['cypress', mode, ...cypressArgs], {

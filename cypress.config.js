@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { defineConfig } from "cypress";
 import codeCoverageTask from "@cypress/code-coverage/task";
 
@@ -27,6 +28,9 @@ export default defineConfig({
   e2e: {
     baseUrl: process.env.CYPRESS_BASE_URL || "http://localhost:3000",
     specPattern: "cypress/e2e/**/*.cy.{js,ts}",
+    excludeSpecPattern: existsSync(new URL("./src/app/dev/qfmu/page.js", import.meta.url))
+      ? []
+      : ["cypress/e2e/qfmu-schedule.cy.js"],
     supportFile: "cypress/support/e2e.js",
     fixturesFolder: "cypress/fixtures",
     videosFolder: "cypress/videos",

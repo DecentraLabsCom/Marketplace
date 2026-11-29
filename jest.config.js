@@ -1,8 +1,24 @@
+import { existsSync } from "node:fs";
 import nextJest from "next/jest.js";
 
 const createJestConfig = nextJest({
   dir: "./",
 });
+
+// Local demo sources are provisioned outside Git. Keep a clean checkout's test
+// suite runnable while including the demos wherever their sources are present.
+const localDemoSuites = [
+  ["./src/app/dev/qfmu/page.js", "QfmuPreviewPage"],
+  ["./src/components/simulation/digital-twin/LocalGlbDemoPreview.js", "LocalGlbDemoPreview"],
+  ["./src/app/api/dev/glb-demo/[demo]/[...resource]/route.js", "localGlbDemoRoutes"],
+  ["./src/app/dev/mass-spring-oscillator/app.js", "standaloneTwinApps"],
+  ["./src/app/dev/jaxonomy-dc-motor/app.js", "standaloneTwinApps"],
+  ["./src/app/dev/mass-spring-oscillator/springScene.js", "standaloneTwinScenes"],
+  ["./src/app/dev/jaxonomy-dc-motor/motorScene.js", "standaloneTwinScenes"],
+];
+const missingLocalDemoSuites = [...new Set(localDemoSuites
+  .filter(([source]) => !existsSync(new URL(source, import.meta.url)))
+  .map(([, suite]) => `/${suite}\\.test\\.js$`))];
 
 /** @type {import('jest').Config} */
 const customJestConfig = {
@@ -10,7 +26,7 @@ const customJestConfig = {
   // Keep the child-process pool bounded on high-core developer workstations.
   maxWorkers: 2,
   setupFilesAfterEnv: ["<rootDir>/src/test-utils/setupTests.js"],
-  testPathIgnorePatterns: ["<rootDir>/.next/", "<rootDir>/node_modules/"],
+  testPathIgnorePatterns: ["<rootDir>/.next/", "<rootDir>/node_modules/", ...missingLocalDemoSuites],
   moduleNameMapper: {
     "^@/(.*)$": "<rootDir>/src/$1",
   },
@@ -31,9 +47,9 @@ const customJestConfig = {
   coverageThreshold: {
     global: {
       branches: 70,
-      functions: 70,
-      lines: 70,
-      statements: 70,
+      functions: 80,
+      lines: 80,
+      statements: 80,
     },
   },
 
@@ -49,4 +65,16 @@ const customJestConfig = {
   transformIgnorePatterns: ["/node_modules/(?!(wagmi|viem|next)/)"],
 };
 
-export default createJestConfig(customJestConfig);
+const loadJestConfig = createJestConfig(customJestConfig);
+
+export default async function jestConfig() {
+  const config = await loadJestConfig();
+  // Three's CommonJS entry now loads ESM. Transform Three and its addons so Jest
+  // can exercise real scene geometry and raycasting on the project's Node version.
+  return {
+    ...config,
+    transformIgnorePatterns: config.transformIgnorePatterns.map((pattern) =>
+      pattern.replace("/node_modules/", "/node_modules/(?!three/)"),
+    ),
+  };
+}
