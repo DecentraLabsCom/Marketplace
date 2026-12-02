@@ -9,7 +9,7 @@ import devLog from '@/utils/dev/logger'
 import { createSessionCookie } from './sessionCookie'
 import { deleteServerSession } from './sessionStore'
 import { registerSamlSessionBinding } from './samlSessionStateStore'
-import { resolveInstitutionDomain } from './institutionDomain'
+import { normalizeInstitutionDomain, resolveInstitutionDomain } from './institutionDomain'
 import { shouldIncludeEduPersonTargetedId } from './puc'
 import { getSamlServiceProviderUrls } from './samlServiceProviderUrls'
 import { PROVIDER_ALLOWED_ROLES } from './roleValidation'
@@ -139,9 +139,10 @@ function normalizeSamlDomain(value) {
 function parseScopedAffiliation(value) {
   const parts = value.toLowerCase().split('@')
   const [role, scope] = parts
-  const domain = normalizeSamlDomain(scope)
-  if (parts.length !== 2 || !domain || !SCOPED_AFFILIATION_PRIORITY.includes(role)) return null
-  return { role, domain }
+  const rawDomain = normalizeSamlDomain(scope)
+  const domain = rawDomain ? normalizeInstitutionDomain(rawDomain) : null
+  if (parts.length !== 2 || !rawDomain || !domain || !SCOPED_AFFILIATION_PRIORITY.includes(role)) return null
+  return { role, domain, rawDomain }
 }
 
 function logInstitutionDiagnostics({ email, homeOrganization, receivedAffiliations, validAffiliations, institutionId, effectiveScopedAffiliation }) {
@@ -157,7 +158,7 @@ function logInstitutionDiagnostics({ email, homeOrganization, receivedAffiliatio
     schacHomeOrganizationPresent: Boolean(homeOrganization),
     schacHomeOrganization: normalizeSamlDomain(homeOrganization),
     eduPersonScopedAffiliationCount: receivedAffiliations.length,
-    eduPersonScopedAffiliations: validAffiliations.map(({ role, domain }) => `${role}@${domain}`),
+    eduPersonScopedAffiliations: validAffiliations.map(({ role, rawDomain }) => `${role}@${rawDomain}`),
     institutionId: normalizeSamlDomain(institutionId),
     effectiveScopedAffiliation,
   })
@@ -456,15 +457,16 @@ export async function parseSAMLResponse(samlResponse) {
         'urn:oid:1.3.6.1.4.1.5923.1.1.1.7',
         'ePE',
       ])
+      const homeOrganizationDomain = resolveInstitutionDomain([schacHomeOrganization])
       const affiliation = resolveInstitutionDomain([
-        schacHomeOrganization,
+        homeOrganizationDomain || schacHomeOrganization,
         getFirstAttribute(attrs, SCOPED_AFFILIATION_KEYS),
         email,
       ])
       // The registry lookup stays independent from the effective role. A scope can
       // supply that role when all valid affiliations agree on a single domain.
       const scopes = new Set(validScopedAffiliations.map(({ domain }) => domain))
-      const roleDomain = normalizeSamlDomain(schacHomeOrganization) || (scopes.size === 1 ? affiliation : null)
+      const roleDomain = homeOrganizationDomain || (scopes.size === 1 ? affiliation : null)
       const roles = new Set(validScopedAffiliations
         .filter(({ domain }) => domain === roleDomain)
         .map(({ role }) => role))
@@ -480,7 +482,7 @@ export async function parseSAMLResponse(samlResponse) {
         effectiveScopedAffiliation: scopedAffiliation,
       })
 
-      if (!schacHomeOrganization && affiliation) {
+      if (!homeOrganizationDomain && affiliation) {
         devLog.log('[SAML] Derived affiliation domain from fallback attributes:', affiliation);
       }
 
@@ -497,7 +499,7 @@ export async function parseSAMLResponse(samlResponse) {
         authType: 'sso',
         isSSO: true,
         affiliation,
-        schacHomeOrganization: schacHomeOrganization || null,
+        schacHomeOrganization: homeOrganizationDomain,
         scopedRole: scopedAffiliation,
         eduPersonScopedAffiliation: scopedAffiliation,
         eduPersonScopedAffiliations: receivedScopedAffiliations,
