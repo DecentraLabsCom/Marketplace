@@ -33,6 +33,14 @@ export const PROVIDER_DENIED_ROLES = [
 export const INSTITUTION_ADMIN_ENTITLEMENT =
   'urn:decentralabs:entitlement:institution-admin';
 
+export function getAffiliationRole(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase().split('@', 1)[0] : '';
+}
+
+export function hasFacultyAffiliation(user) {
+  return [user?.role, user?.scopedRole].some((value) => getAffiliationRole(value) === 'faculty');
+}
+
 /**
  * Check if a user role is allowed for provider registration
  * @param {string} role - Primary role from SSO
@@ -40,8 +48,8 @@ export const INSTITUTION_ADMIN_ENTITLEMENT =
  * @returns {Object} - {isValid: boolean, reason: string}
  */
 export function validateProviderRole(role, scopedRole = '') {
-  const userRole = (role || '').toLowerCase().trim();
-  const userScopedRole = (scopedRole || '').toLowerCase().trim();
+  const userRole = getAffiliationRole(role);
+  const userScopedRole = getAffiliationRole(scopedRole);
   
   // Check if explicitly denied first
   const isDenied = PROVIDER_DENIED_ROLES.some(deniedRole => 

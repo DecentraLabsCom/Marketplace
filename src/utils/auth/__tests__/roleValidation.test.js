@@ -217,6 +217,11 @@ describe("hasInstitutionRegistrationPrivilege", () => {
     ).toBe(true);
   });
 
+  test("does not infer registration privileges from a scoped role's domain", () => {
+    expect(hasInstitutionRegistrationPrivilege({ role: "member@faculty.example.org" })).toBe(false);
+    expect(hasInstitutionRegistrationPrivilege({ role: "staff@student.example.org" })).toBe(true);
+  });
+
   test("accepts an allowed scoped affiliation", () => {
     expect(
       hasInstitutionRegistrationPrivilege({ role: "visitor", scopedRole: "staff@institution.edu" })

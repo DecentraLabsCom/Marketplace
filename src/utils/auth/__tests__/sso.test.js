@@ -591,6 +591,21 @@ describe("SSO Utilities", () => {
     let mockSP;
     let mockIDP;
 
+    function mockSamlAttributes(attributes) {
+      mockSP.post_assert.mockImplementation((_idp, _options, callback) => {
+        callback(null, {
+          user: {
+            attributes: {
+              eduPersonPrincipalName: "person@pucv.cl",
+              mail: "person@mail.pucv.cl",
+              displayName: "Test User",
+              ...attributes,
+            },
+          },
+        });
+      });
+    }
+
     beforeEach(() => {
       mockSP = {
         post_assert: jest.fn(),
@@ -671,6 +686,7 @@ describe("SSO Utilities", () => {
         role: "student@university.edu", // scopedAffiliation takes precedence
         scopedRole: "student@university.edu",
         eduPersonScopedAffiliation: "student@university.edu",
+        eduPersonScopedAffiliations: ["student@university.edu"],
         entitlements: [
           "urn:example:library-access",
           "urn:decentralabs:entitlement:institution-admin",
@@ -679,6 +695,95 @@ describe("SSO Utilities", () => {
         samlNameId: "saml-name-id-1",
         samlSessionIndex: "saml-session-index-1",
       });
+    });
+
+    test.each([
+      [["student@pucv.cl", "staff@pucv.cl"], "staff@pucv.cl"],
+      [["staff@pucv.cl", "student@pucv.cl"], "staff@pucv.cl"],
+      [["member@pucv.cl", "employee@pucv.cl", "staff@pucv.cl"], "staff@pucv.cl"],
+      [["staff@pucv.cl", "faculty@pucv.cl"], "faculty@pucv.cl"],
+    ])("chooses one effective role from %j", async (values, effectiveRole) => {
+      mockSamlAttributes({ sHO: "pucv.cl", ePSA: values });
+
+      expect(await parseSAMLResponse("saml-response-data")).toMatchObject({
+        affiliation: "pucv.cl",
+        role: effectiveRole,
+        scopedRole: effectiveRole,
+        eduPersonScopedAffiliation: effectiveRole,
+        eduPersonScopedAffiliations: values,
+      });
+    });
+
+    test("combines affiliation aliases and only ranks roles scoped to the home organization", async () => {
+      mockSamlAttributes({
+        sHO: "PUCV.CL",
+        ePSA: ["faculty@mail.pucv.cl", "student@pucv.cl"],
+        "urn:oid:1.3.6.1.4.1.5923.1.1.1.9": " Staff@PUCV.CL ",
+      });
+
+      const result = await parseSAMLResponse("saml-response-data");
+
+      expect(result.role).toBe("staff@pucv.cl");
+      expect(result.eduPersonScopedAffiliations).toHaveLength(3);
+      expect(result.eduPersonScopedAffiliations).toEqual(expect.arrayContaining([
+        "faculty@mail.pucv.cl", "student@pucv.cl", "Staff@PUCV.CL",
+      ]));
+    });
+
+    test.each([
+      ["pucv.cl", ["faculty@example.org"]],
+      [undefined, ["faculty@example.org", "student@pucv.cl"]],
+      ["pucv.cl", ["student@pucv.cl,faculty@pucv.cl"]],
+    ])("does not grant a role when scoped affiliations cannot establish a role for %s", async (home, values) => {
+      mockSamlAttributes({ sHO: home, ePSA: values, ePA: "faculty" });
+
+      expect(await parseSAMLResponse("saml-response-data")).toMatchObject({
+        role: null,
+        scopedRole: null,
+        eduPersonScopedAffiliations: values,
+      });
+    });
+
+    test("uses the unscoped role when the assertion has no scoped affiliations", async () => {
+      mockSamlAttributes({ sHO: "pucv.cl", ePA: "staff" });
+
+      expect(await parseSAMLResponse("saml-response-data")).toMatchObject({
+        role: "staff",
+        scopedRole: null,
+        eduPersonScopedAffiliations: [],
+      });
+    });
+
+    test("logs only the institutional diagnostic for the configured mail domains", async () => {
+      const log = jest.spyOn(console, "info").mockImplementation(() => {});
+      const attributes = {
+        sHO: "pucv.cl",
+        ePSA: ["student@pucv.cl", "staff@pucv.cl", "private-user@pucv.cl"],
+      };
+
+      try {
+        delete process.env.SAML_DIAGNOSTICS_DOMAINS;
+        mockSamlAttributes(attributes);
+        await parseSAMLResponse("saml-response-data");
+        process.env.SAML_DIAGNOSTICS_DOMAINS = "pucv.cl";
+        await parseSAMLResponse("saml-response-data");
+        expect(log).not.toHaveBeenCalled();
+
+        process.env.SAML_DIAGNOSTICS_DOMAINS = "pucv.cl,mail.pucv.cl";
+        await parseSAMLResponse("saml-response-data");
+        expect(log).toHaveBeenCalledTimes(1);
+        expect(log).toHaveBeenCalledWith("[SAML] Institution diagnostics", {
+          mailDomain: "mail.pucv.cl",
+          schacHomeOrganizationPresent: true,
+          schacHomeOrganization: "pucv.cl",
+          eduPersonScopedAffiliationCount: 3,
+          eduPersonScopedAffiliations: ["student@pucv.cl", "staff@pucv.cl"],
+          institutionId: "pucv.cl",
+          effectiveScopedAffiliation: "staff@pucv.cl",
+        });
+      } finally {
+        log.mockRestore();
+      }
     });
 
     test("derives institution domain from scoped affiliation when schacHomeOrganization is missing", async () => {

@@ -7,7 +7,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBars } from '@fortawesome/free-solid-svg-icons'
 import { Container } from '@/components/ui'
 import { useOptionalUser } from '@/context/UserContext'
-import { hasInstitutionRegistrationPrivilege } from '@/utils/auth/roleValidation'
+import { hasFacultyAffiliation, hasInstitutionRegistrationPrivilege } from '@/utils/auth/roleValidation'
 
 const Login = dynamic(() => import('@/components/auth/Login'), {
   ssr: false,
@@ -44,14 +44,6 @@ export default function Navbar() {
 
   // More tolerant approach - show buttons if we're logged in, even if loading provider data
   const showMenuButtons = isLoggedIn;
-
-  // Check if user has faculty role (professor)
-  const isFaculty = () => {
-    if (!isSSO || !user) return false;
-    const userRole = (user.role || '').toLowerCase().trim();
-    const userScopedRole = (user.scopedRole || '').toLowerCase().trim();
-    return userRole.includes('faculty') || userScopedRole.includes('faculty');
-  };
 
   // Check if user can see and access the registration option
   const showRegisterButton = () => {
@@ -109,7 +101,7 @@ export default function Navbar() {
     // Show if already a confirmed provider
     if (isProvider && !isProviderLoading) return true;
     // For SSO faculty users, show only if institution is already registered
-    if (isSSO && !isInstitutionRegistrationPending && isFaculty() && isInstitutionRegistered) return true;
+    if (isSSO && !isInstitutionRegistrationPending && hasFacultyAffiliation(user) && isInstitutionRegistered) return true;
     return false;
   };
 
