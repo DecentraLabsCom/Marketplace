@@ -9,7 +9,7 @@ import devLog from '@/utils/dev/logger'
 import { createSessionCookie } from './sessionCookie'
 import { deleteServerSession } from './sessionStore'
 import { registerSamlSessionBinding } from './samlSessionStateStore'
-import { normalizeInstitutionDomain, resolveInstitutionDomain } from './institutionDomain'
+import { resolveInstitutionDomain } from './institutionDomain'
 import { shouldIncludeEduPersonTargetedId } from './puc'
 import { getSamlServiceProviderUrls } from './samlServiceProviderUrls'
 import { PROVIDER_ALLOWED_ROLES } from './roleValidation'
@@ -140,9 +140,8 @@ function parseScopedAffiliation(value) {
   const parts = value.toLowerCase().split('@')
   const [role, scope] = parts
   const rawDomain = normalizeSamlDomain(scope)
-  const domain = rawDomain ? normalizeInstitutionDomain(rawDomain) : null
-  if (parts.length !== 2 || !rawDomain || !domain || !SCOPED_AFFILIATION_PRIORITY.includes(role)) return null
-  return { role, domain, rawDomain }
+  if (parts.length !== 2 || !rawDomain || !SCOPED_AFFILIATION_PRIORITY.includes(role)) return null
+  return { role, rawDomain }
 }
 
 function logInstitutionDiagnostics({ email, homeOrganization, receivedAffiliations, validAffiliations, institutionId, effectiveScopedAffiliation }) {
@@ -465,14 +464,17 @@ export async function parseSAMLResponse(samlResponse) {
       ])
       // The registry lookup stays independent from the effective role. A scope can
       // supply that role when all valid affiliations agree on a single domain.
-      const scopes = new Set(validScopedAffiliations.map(({ domain }) => domain))
-      const roleDomain = homeOrganizationDomain || (scopes.size === 1 ? affiliation : null)
+      const scopes = new Set(validScopedAffiliations.map(({ rawDomain }) => rawDomain))
+      // Keep role scopes exact so canonicalizing the institution key cannot merge a different scope.
+      const roleDomain = normalizeSamlDomain(schacHomeOrganization) || (
+        scopes.size === 1 ? [...scopes][0] : null
+      )
       const roles = new Set(validScopedAffiliations
-        .filter(({ domain }) => domain === roleDomain)
+        .filter(({ rawDomain }) => rawDomain === roleDomain)
         .map(({ role }) => role))
       const effectiveRole = SCOPED_AFFILIATION_PRIORITY.find((role) => roles.has(role))
-      const selectedAffiliation = validScopedAffiliations.find(({ role, domain }) => (
-        role === effectiveRole && domain === roleDomain
+      const selectedAffiliation = validScopedAffiliations.find(({ role, rawDomain }) => (
+        role === effectiveRole && rawDomain === roleDomain
       ))
       const scopedAffiliation = selectedAffiliation
         ? `${selectedAffiliation.role}@${selectedAffiliation.rawDomain}`
