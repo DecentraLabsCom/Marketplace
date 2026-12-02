@@ -471,7 +471,12 @@ export async function parseSAMLResponse(samlResponse) {
         .filter(({ domain }) => domain === roleDomain)
         .map(({ role }) => role))
       const effectiveRole = SCOPED_AFFILIATION_PRIORITY.find((role) => roles.has(role))
-      const scopedAffiliation = effectiveRole ? `${effectiveRole}@${roleDomain}` : null
+      const selectedAffiliation = validScopedAffiliations.find(({ role, domain }) => (
+        role === effectiveRole && domain === roleDomain
+      ))
+      const scopedAffiliation = selectedAffiliation
+        ? `${selectedAffiliation.role}@${selectedAffiliation.rawDomain}`
+        : null
 
       logInstitutionDiagnostics({
         email,
