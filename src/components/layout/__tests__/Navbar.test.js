@@ -14,7 +14,10 @@ jest.mock("next/image", () => {
 });
 
 jest.mock("@/context/UserContext");
-jest.mock("@/utils/auth/roleValidation");
+jest.mock("@/utils/auth/roleValidation", () => ({
+  ...jest.requireActual("@/utils/auth/roleValidation"),
+  hasInstitutionRegistrationPrivilege: jest.fn(),
+}));
 jest.mock("@/components/auth/Login", () => () => <div>Login</div>);
 jest.mock("@/components/ui", () => ({
   Container: ({ children }) => <div>{children}</div>,
@@ -87,13 +90,16 @@ describe("Navbar", () => {
     expect(screen.getByText("Register my Institution")).toBeInTheDocument();
   });
 
-  test("shows Lab Panel for faculty at a registered institution", () => {
+  test.each([
+    ["faculty@pucv.cl", true],
+    ["staff@faculty.example.org", false],
+  ])("uses the effective affiliation %s to show Lab Panel", (role, showPanel) => {
     useOptionalUser.mockReturnValue({
       isLoggedIn: true,
       isProvider: false,
       isProviderLoading: false,
       isSSO: true,
-      user: { id: "1", role: "faculty", scopedRole: "" },
+      user: { id: "1", role, scopedRole: role },
       isInstitutionRegistered: true,
       isInstitutionRegistrationLoading: false,
       institutionRegistrationStatus: "registered",
@@ -102,7 +108,7 @@ describe("Navbar", () => {
 
     render(<Navbar />);
 
-    expect(screen.getByText("Lab Panel")).toBeInTheDocument();
+    expect(Boolean(screen.queryByText("Lab Panel"))).toBe(showPanel);
   });
 
   test("toggles the mobile menu", () => {

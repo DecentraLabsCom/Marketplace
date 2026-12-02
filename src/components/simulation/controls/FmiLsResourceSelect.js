@@ -116,7 +116,7 @@ export default function FmiLsResourceSelect({
   }
 
   function handleOptionKeyDown(event, index) {
-    let nextIndex = index
+    let nextIndex
     if (event.key === 'ArrowDown') nextIndex = Math.min(options.length - 1, index + 1)
     else if (event.key === 'ArrowUp') nextIndex = Math.max(0, index - 1)
     else if (event.key === 'Home') nextIndex = 0

@@ -108,11 +108,11 @@ export default function VariableDescriptionTooltip({ name, description, align = 
       'aria-describedby': describedBy || undefined,
       onMouseEnter: (event) => {
         children.props.onMouseEnter?.(event)
-        handleMouseEnter(event)
+        handleMouseEnter()
       },
       onMouseMove: (event) => {
         children.props.onMouseMove?.(event)
-        handleMouseMove(event)
+        handleMouseMove()
       },
       onMouseLeave: (event) => {
         children.props.onMouseLeave?.(event)

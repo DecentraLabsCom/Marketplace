@@ -21,6 +21,7 @@ import { SessionStoreUnavailableError } from './sessionStore';
 import { getContractInstance } from '@/app/api/contract/utils/contractInstance';
 import { readLabCreatorPucHash, ZERO_BYTES32 } from '@/utils/blockchain/labCreatorHash';
 import { getPucHashFromSession } from './puc';
+import { getAffiliationRole } from './roleValidation';
 import devLog from '@/utils/dev/logger';
 import { publicErrorResponse } from '@/utils/security/publicError';
 
@@ -317,12 +318,12 @@ export async function requireLabOwner(session, labId) {
  * @throws {ForbiddenError} If user is not a provider
  */
 export function requireProviderRole(session) {
-  const role = session.role?.toLowerCase();
-  const scopedRole = session.scopedRole?.toLowerCase();
+  const role = getAffiliationRole(session.role);
+  const scopedRole = getAffiliationRole(session.scopedRole);
 
   const providerRoles = ['provider', 'staff', 'faculty', 'admin'];
   const isProvider = providerRoles.some(r =>
-    role?.includes(r) || scopedRole?.includes(r)
+    role.includes(r) || scopedRole.includes(r)
   );
 
   if (!isProvider) {

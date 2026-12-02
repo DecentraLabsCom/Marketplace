@@ -668,7 +668,7 @@ export default function DigitalTwinCanvas({
       pendingDragPreview = null
       const hasOutputDrivenTarget = outputDrivenTargetsByNode.get(node)?.has(getSceneBindingTargetKey(normalizedBinding)) === true
       const relativeRotationInput = hasOutputDrivenTarget && isRotationDrag
-      let inputInteractionReady = Promise.resolve()
+      let inputInteractionReady
       try {
         inputInteractionReady = Promise.resolve(onInputInteractionStartRef.current?.())
       } catch (error) {

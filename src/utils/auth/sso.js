@@ -12,8 +12,17 @@ import { registerSamlSessionBinding } from './samlSessionStateStore'
 import { resolveInstitutionDomain } from './institutionDomain'
 import { shouldIncludeEduPersonTargetedId } from './puc'
 import { getSamlServiceProviderUrls } from './samlServiceProviderUrls'
+import { PROVIDER_ALLOWED_ROLES } from './roleValidation'
 
 let countriesInitialized = false
+
+const SCOPED_AFFILIATION_KEYS = [
+  'eduPersonScopedAffiliation', 'urn:oid:1.3.6.1.4.1.5923.1.1.1.9', 'ePSA',
+]
+const SCOPED_AFFILIATION_PRIORITY = [
+  ...PROVIDER_ALLOWED_ROLES, 'student', 'member', 'affiliate', 'alum', 'library-walk-in',
+]
+const SAML_DNS_DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
 
 // Expected attributes for current RedIRIS/REFEDS R&S profile integration.
 // We only log key names (never values) to avoid leaking personal data.
@@ -80,7 +89,7 @@ const SAML_ATTRIBUTE_GROUPS = {
   optional: [
     { label: 'eduPersonTargetedID',      keys: ['eduPersonTargetedID',      'urn:oid:1.3.6.1.4.1.5923.1.1.1.10', 'ePTI'] },
     { label: 'schacHomeOrganization',    keys: ['schacHomeOrganization',    'urn:oid:1.3.6.1.4.1.25178.1.2.9',   'sHO'] },
-    { label: 'eduPersonScopedAffiliation', keys: ['eduPersonScopedAffiliation', 'urn:oid:1.3.6.1.4.1.5923.1.1.1.9', 'ePSA'] },
+    { label: 'eduPersonScopedAffiliation', keys: SCOPED_AFFILIATION_KEYS },
     { label: 'eduPersonEntitlement',      keys: ['eduPersonEntitlement', 'urn:oid:1.3.6.1.4.1.5923.1.1.1.7', 'ePE'] },
     { label: 'eduPersonAffiliation',     keys: ['eduPersonAffiliation',     'urn:oid:1.3.6.1.4.1.5923.1.1.1.1',  'ePA'] },
     { label: 'organizationName',         keys: ['organizationName',         'o', 'urn:oid:2.5.4.10'] },
@@ -120,6 +129,38 @@ function logReceivedAttributeKeys(attrs) {
   } catch (error) {
     devLog.warn('[SAML] Unable to log received attribute keys', error?.message || error)
   }
+}
+
+function normalizeSamlDomain(value) {
+  const domain = typeof value === 'string' ? value.trim().toLowerCase() : ''
+  return SAML_DNS_DOMAIN.test(domain) ? domain : null
+}
+
+function parseScopedAffiliation(value) {
+  const parts = value.toLowerCase().split('@')
+  const [role, scope] = parts
+  const domain = normalizeSamlDomain(scope)
+  if (parts.length !== 2 || !domain || !SCOPED_AFFILIATION_PRIORITY.includes(role)) return null
+  return { role, domain }
+}
+
+function logInstitutionDiagnostics({ email, homeOrganization, receivedAffiliations, validAffiliations, institutionId, effectiveScopedAffiliation }) {
+  const domains = process.env.SAML_DIAGNOSTICS_DOMAINS
+  if (!domains || typeof email !== 'string') return
+
+  const at = email.lastIndexOf('@')
+  const mailDomain = at > 0 ? normalizeSamlDomain(email.slice(at + 1)) : null
+  if (!mailDomain || !domains.split(',').map(normalizeSamlDomain).includes(mailDomain)) return
+
+  console.info('[SAML] Institution diagnostics', {
+    mailDomain,
+    schacHomeOrganizationPresent: Boolean(homeOrganization),
+    schacHomeOrganization: normalizeSamlDomain(homeOrganization),
+    eduPersonScopedAffiliationCount: receivedAffiliations.length,
+    eduPersonScopedAffiliations: validAffiliations.map(({ role, domain }) => `${role}@${domain}`),
+    institutionId: normalizeSamlDomain(institutionId),
+    effectiveScopedAffiliation,
+  })
 }
 
 function ensureCountryLocales() {
@@ -407,7 +448,8 @@ export async function parseSAMLResponse(samlResponse) {
       if (!personName) {
         return reject(new Error('Missing required SAML attribute: personName (displayName or givenName+sn)'))
       }
-      const scopedAffiliation = getFirstAttribute(attrs, ['eduPersonScopedAffiliation', 'urn:oid:1.3.6.1.4.1.5923.1.1.1.9', 'ePSA']) // ePSA: RedIRIS SIR abbreviated form
+      const receivedScopedAffiliations = getAllAttributes(attrs, SCOPED_AFFILIATION_KEYS)
+      const validScopedAffiliations = receivedScopedAffiliations.map(parseScopedAffiliation).filter(Boolean)
       const eduPersonAffiliation = getFirstAttribute(attrs, ['eduPersonAffiliation', 'urn:oid:1.3.6.1.4.1.5923.1.1.1.1', 'ePA'])     // ePA: RedIRIS SIR abbreviated form
       const entitlements = getAllAttributes(attrs, [
         'eduPersonEntitlement',
@@ -416,9 +458,27 @@ export async function parseSAMLResponse(samlResponse) {
       ])
       const affiliation = resolveInstitutionDomain([
         schacHomeOrganization,
-        scopedAffiliation,
+        getFirstAttribute(attrs, SCOPED_AFFILIATION_KEYS),
         email,
       ])
+      // The registry lookup stays independent from the effective role. A scope can
+      // supply that role when all valid affiliations agree on a single domain.
+      const scopes = new Set(validScopedAffiliations.map(({ domain }) => domain))
+      const roleDomain = normalizeSamlDomain(schacHomeOrganization) || (scopes.size === 1 ? affiliation : null)
+      const roles = new Set(validScopedAffiliations
+        .filter(({ domain }) => domain === roleDomain)
+        .map(({ role }) => role))
+      const effectiveRole = SCOPED_AFFILIATION_PRIORITY.find((role) => roles.has(role))
+      const scopedAffiliation = effectiveRole ? `${effectiveRole}@${roleDomain}` : null
+
+      logInstitutionDiagnostics({
+        email,
+        homeOrganization: schacHomeOrganization,
+        receivedAffiliations: receivedScopedAffiliations,
+        validAffiliations: validScopedAffiliations,
+        institutionId: affiliation,
+        effectiveScopedAffiliation: scopedAffiliation,
+      })
 
       if (!schacHomeOrganization && affiliation) {
         devLog.log('[SAML] Derived affiliation domain from fallback attributes:', affiliation);
@@ -438,12 +498,10 @@ export async function parseSAMLResponse(samlResponse) {
         isSSO: true,
         affiliation,
         schacHomeOrganization: schacHomeOrganization || null,
-        // role priority: scoped affiliation first, fallback to generic affiliation
         scopedRole: scopedAffiliation,
         eduPersonScopedAffiliation: scopedAffiliation,
-        role:
-          scopedAffiliation ||
-          eduPersonAffiliation,
+        eduPersonScopedAffiliations: receivedScopedAffiliations,
+        role: receivedScopedAffiliations.length ? scopedAffiliation : eduPersonAffiliation,
         organizationName: getFirstAttribute(attrs, ['organizationName', 'o', 'urn:oid:2.5.4.10']),
       };
 

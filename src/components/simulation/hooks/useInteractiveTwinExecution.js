@@ -146,6 +146,7 @@ export default function useInteractiveTwinExecution({
   const continuousRequestedRef = useRef(false)
   const continuousLoopActiveRef = useRef(false)
   const continuousLoopPromiseRef = useRef(null)
+  const continuousLoopInstanceRef = useRef(null)
   const endAfterAdvanceRef = useRef(false)
   const simulationTimeRef = useRef(0)
   const readableOutputNamesRef = useRef([])
@@ -563,6 +564,8 @@ export default function useInteractiveTwinExecution({
     if (!session || !controller || continuousRequestedRef.current) return
     continuousRequestedRef.current = true
     continuousLoopActiveRef.current = true
+    const loopInstance = {}
+    continuousLoopInstanceRef.current = loopInstance
     endAfterAdvanceRef.current = false
     realtimePacingRef.current = executionPace === 'realtime'
       ? { simTime: simulationTimeRef.current, wallTime: performance.now() }
@@ -589,7 +592,10 @@ export default function useInteractiveTwinExecution({
     })()
     continuousLoopPromiseRef.current = loopPromise
     await loopPromise
-    if (continuousLoopPromiseRef.current === loopPromise) continuousLoopPromiseRef.current = null
+    if (continuousLoopInstanceRef.current === loopInstance) {
+      continuousLoopPromiseRef.current = null
+      continuousLoopInstanceRef.current = null
+    }
   }, [advanceStep, executionPace, finishSession, waitForRealtimeStep])
 
   const pauseContinuous = useCallback(() => {
