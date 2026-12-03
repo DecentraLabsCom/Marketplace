@@ -456,7 +456,7 @@ describe("MarketplaceJwtService", () => {
     test('passes audience and subject through to jwt.sign', async () => {
       await MarketplaceJwtService.generateSamlAuthToken({
         puc: 'puc-2',
-        affiliation: 'aff',
+        affiliation: 'aff.edu',
         payerInstitutionWallet: '0x1111111111111111111111111111111111111111',
         audience: 'custom-audience',
       });

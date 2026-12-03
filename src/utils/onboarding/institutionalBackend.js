@@ -81,7 +81,7 @@ export async function isInstitutionalBackendSuspended(institutionId) {
   }
 }
 
-async function readCachedBackend(institutionId, normalizedId) {
+async function readCachedBackend(normalizedId) {
   if (hasRedisConfig()) {
     try {
       const cached = await redisCommand(['GET', cacheKey(BACKEND_CACHE_PREFIX, normalizedId)])
@@ -94,14 +94,14 @@ async function readCachedBackend(institutionId, normalizedId) {
   }
 
   const now = Date.now()
-  const cached = backendCache.get(institutionId) || backendCache.get(normalizedId)
+  const cached = backendCache.get(normalizedId)
   if (!cached) return null
   if (cached.expiresAt > now) return cached.url
-  removeMemoryCache(institutionId, normalizedId)
+  backendCache.delete(normalizedId)
   return null
 }
 
-async function cacheResolvedBackend(institutionId, normalizedId, url) {
+async function cacheResolvedBackend(normalizedId, url) {
   if (hasRedisConfig()) {
     try {
       await redisCommand([
@@ -119,7 +119,6 @@ async function cacheResolvedBackend(institutionId, normalizedId, url) {
   }
 
   const cacheEntry = { url, expiresAt: Date.now() + INSTITUTIONAL_BACKEND_CACHE_TTL_MS }
-  backendCache.set(institutionId, cacheEntry)
   backendCache.set(normalizedId, cacheEntry)
 }
 
@@ -145,7 +144,7 @@ export async function resolveInstitutionalBackendUrl(institutionId) {
       return null
     }
 
-    const cached = await readCachedBackend(institutionId, normalizedId)
+    const cached = await readCachedBackend(normalizedId)
     if (cached) return cached
 
     const contract = await getContractInstance()
@@ -166,7 +165,7 @@ export async function resolveInstitutionalBackendUrl(institutionId) {
     let backendUrl = await resolveBackend(normalizedId)
 
     if (backendUrl) {
-      await cacheResolvedBackend(institutionId, normalizedId, backendUrl)
+      await cacheResolvedBackend(normalizedId, backendUrl)
       devLog.log('[InstitutionalBackend] Resolved backend for', institutionId, '->', backendUrl)
       return backendUrl
     }

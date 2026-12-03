@@ -57,14 +57,14 @@ describe('institutionalBackend', () => {
     await expect(hasInstitutionalBackend('uned.es')).resolves.toBe(true)
   })
 
-  test('does not guess a registrable parent domain from the last two labels', async () => {
+  test('collapses subdomains to the registrable institution domain for lookup', async () => {
     mockContract.getSchacHomeOrganizationBackend
       .mockResolvedValue('')
 
     const resolved = await resolveInstitutionalBackendUrl('dept.university.ac.uk')
     expect(resolved).toBeNull()
     expect(mockContract.getSchacHomeOrganizationBackend).toHaveBeenCalledTimes(1)
-    expect(mockContract.getSchacHomeOrganizationBackend).toHaveBeenCalledWith('dept.university.ac.uk')
+    expect(mockContract.getSchacHomeOrganizationBackend).toHaveBeenCalledWith('university.ac.uk')
     expect(mockContract.getSchacHomeOrganizationBackend).not.toHaveBeenCalledWith('ac.uk')
   })
 

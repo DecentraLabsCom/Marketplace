@@ -9,7 +9,7 @@ import devLog from '@/utils/dev/logger'
 import { createSessionCookie } from './sessionCookie'
 import { deleteServerSession } from './sessionStore'
 import { registerSamlSessionBinding } from './samlSessionStateStore'
-import { resolveInstitutionDomain } from './institutionDomain'
+import { normalizeInstitutionDomain, resolveInstitutionDomain } from './institutionDomain'
 import { shouldIncludeEduPersonTargetedId } from './puc'
 import { getSamlServiceProviderUrls } from './samlServiceProviderUrls'
 import { PROVIDER_ALLOWED_ROLES } from './roleValidation'
@@ -462,19 +462,14 @@ export async function parseSAMLResponse(samlResponse) {
         getFirstAttribute(attrs, SCOPED_AFFILIATION_KEYS),
         email,
       ])
-      // The registry lookup stays independent from the effective role. A scope can
-      // supply that role when all valid affiliations agree on a single domain.
-      const scopes = new Set(validScopedAffiliations.map(({ rawDomain }) => rawDomain))
-      // Keep role scopes exact so canonicalizing the institution key cannot merge a different scope.
-      const roleDomain = normalizeSamlDomain(schacHomeOrganization) || (
-        scopes.size === 1 ? [...scopes][0] : null
-      )
+      // Collapse department scopes to the same institution key used for the
+      // registry, while keeping the selected raw scope in the session.
       const roles = new Set(validScopedAffiliations
-        .filter(({ rawDomain }) => rawDomain === roleDomain)
+        .filter(({ rawDomain }) => normalizeInstitutionDomain(rawDomain) === affiliation)
         .map(({ role }) => role))
       const effectiveRole = SCOPED_AFFILIATION_PRIORITY.find((role) => roles.has(role))
       const selectedAffiliation = validScopedAffiliations.find(({ role, rawDomain }) => (
-        role === effectiveRole && rawDomain === roleDomain
+        role === effectiveRole && normalizeInstitutionDomain(rawDomain) === affiliation
       ))
       const scopedAffiliation = selectedAffiliation
         ? `${selectedAffiliation.role}@${selectedAffiliation.rawDomain}`

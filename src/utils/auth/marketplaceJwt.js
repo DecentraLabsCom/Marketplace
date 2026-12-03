@@ -15,6 +15,7 @@ import { randomUUID } from 'crypto';
 import devLog from '@/utils/dev/logger';
 import { INSTITUTIONAL_ASSERTION_HASH_VERSION } from './assertionHashVersion';
 import { getSigningKeyMetadata } from './marketplaceJwks';
+import { normalizeInstitutionDomain } from './institutionDomain';
 
 class MarketplaceJwtService {
   constructor() {
@@ -243,6 +244,9 @@ class MarketplaceJwtService {
       if (typeof audience !== 'string' || !audience.trim()) {
         throw new Error('SAML auth JWT audience is required');
       }
+      const normalizedAffiliation = affiliation
+        ? this.normalizeOrganizationDomain(affiliation)
+        : '';
 
       const nowSec = Math.floor(Date.now() / 1000);
       const configuredTtl = Number.parseInt(
@@ -256,7 +260,7 @@ class MarketplaceJwtService {
 
       const payload = {
         puc,
-        affiliation: affiliation || '',
+        affiliation: normalizedAffiliation,
         bookingInfoAllowed,
         scope,
         iat: nowSec,
@@ -351,6 +355,7 @@ class MarketplaceJwtService {
       if (typeof resolvedInstitutionId !== 'string' || !resolvedInstitutionId.trim()) {
         throw new Error('Intent backend JWT institutionId is required');
       }
+      const canonicalInstitutionId = this.normalizeOrganizationDomain(resolvedInstitutionId);
       if (subject !== 'marketplace') {
         throw new Error('Intent backend JWT subject must be marketplace');
       }
@@ -375,10 +380,13 @@ class MarketplaceJwtService {
       delete extraClaims.sub;
       delete extraClaims.jti;
       delete extraClaims.institutionId;
+      if (typeof extraClaims.affiliation === 'string' && extraClaims.affiliation.trim()) {
+        extraClaims.affiliation = this.normalizeOrganizationDomain(extraClaims.affiliation);
+      }
 
       const payload = {
         ...extraClaims,
-        institutionId: resolvedInstitutionId.trim(),
+        institutionId: canonicalInstitutionId,
         scope: scope.trim(),
         iat: nowSec,
         exp: expSec,
@@ -458,10 +466,11 @@ class MarketplaceJwtService {
   }
 
   /**
-   * Normalize schacHomeOrganization-style domains using the same rules
-   * as LibInstitutionalOrg.normalizeOrganization (lowercase + charset)
+   * Resolve a schacHomeOrganization-style value to the canonical institution
+   * domain (the registrable domain, including private-suffix boundaries).
+   * The on-chain registry stores this canonical value as its exact key.
    * @param {string} domain
-   * @returns {string}
+   * @returns {string} Canonical institution domain
    * @throws {Error} If domain is invalid
    */
   normalizeOrganizationDomain(domain) {
@@ -473,30 +482,12 @@ class MarketplaceJwtService {
     if (input.length < 3 || input.length > 255) {
       throw new Error('Invalid organization domain length');
     }
-
-    let normalized = '';
-    for (let i = 0; i < input.length; i += 1) {
-      let code = input.charCodeAt(i);
-
-      // Uppercase A-Z -> lowercase a-z
-      if (code >= 0x41 && code <= 0x5a) {
-        code += 32;
-      }
-
-      const ch = String.fromCharCode(code);
-
-      const isLower = code >= 0x61 && code <= 0x7a;
-      const isDigit = code >= 0x30 && code <= 0x39;
-      const isDash = ch === '-';
-      const isDot = ch === '.';
-
-      if (!isLower && !isDigit && !isDash && !isDot) {
-        throw new Error('Invalid character in organization domain');
-      }
-
-      normalized += ch;
+    if (input.includes('@')) {
+      throw new Error('Organization domain must not include a scoped affiliation');
     }
 
+    const normalized = normalizeInstitutionDomain(input);
+    if (!normalized) throw new Error('Invalid organization domain');
     return normalized;
   }
 
@@ -557,10 +548,11 @@ class MarketplaceJwtService {
         'unknown';
 
       const issuerEmail = samlUser.email || '';
-      const primaryOrg =
+      const primaryOrgCandidate =
         samlUser.affiliation ||
         samlUser.schacHomeOrganization ||
         normalizedDomains[0];
+      const primaryOrg = this.normalizeOrganizationDomain(primaryOrgCandidate);
 
       const nowSec = Math.floor(Date.now() / 1000);
       const ttlSeconds = parseInt(process.env.INSTITUTION_INVITE_EXPIRATION_SECONDS || '259200', 10); // 3 days

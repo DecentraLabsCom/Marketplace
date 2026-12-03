@@ -2,49 +2,7 @@ import { NextResponse } from 'next/server';
 import { getContractInstance } from '../../utils/contractInstance';
 import devLog from '@/utils/dev/logger';
 import { publicErrorResponse } from '@/utils/security/publicError'
-
-/**
- * Normalize schacHomeOrganization-style domains using the same rules
- * as LibInstitutionalOrg.normalizeOrganization (lowercase + charset).
- * This must stay in sync with the Solidity implementation.
- * @param {string} domain
- * @returns {string}
- */
-function normalizeOrganizationDomain(domain) {
-  if (!domain || typeof domain !== 'string') {
-    throw new Error('Organization domain is required');
-  }
-
-  const input = domain.trim();
-  if (input.length < 3 || input.length > 255) {
-    throw new Error('Invalid organization domain length');
-  }
-
-  let normalized = '';
-  for (let i = 0; i < input.length; i += 1) {
-    let code = input.charCodeAt(i);
-
-    // Uppercase A-Z -> lowercase a-z
-    if (code >= 0x41 && code <= 0x5a) {
-      code += 32;
-    }
-
-    const ch = String.fromCharCode(code);
-
-    const isLower = code >= 0x61 && code <= 0x7a;
-    const isDigit = code >= 0x30 && code <= 0x39;
-    const isDash = ch === '-';
-    const isDot = ch === '.';
-
-    if (!isLower && !isDigit && !isDash && !isDot) {
-      throw new Error('Invalid character in organization domain');
-    }
-
-    normalized += ch;
-  }
-
-  return normalized;
-}
+import { normalizeInstitutionDomain } from '@/utils/auth/institutionDomain'
 
 /**
  * Resolve an institution wallet from schacHomeOrganization-like domain.
@@ -64,7 +22,8 @@ export async function GET(request) {
 
     let normalized;
     try {
-      normalized = normalizeOrganizationDomain(domain);
+      normalized = normalizeInstitutionDomain(domain);
+      if (!normalized) throw new Error('Invalid institution domain');
     } catch (err) {
       return publicErrorResponse({
         status: 400,

@@ -1,5 +1,6 @@
 import { getContractInstance } from '@/app/api/contract/utils/contractInstance'
 import { normalizeInstitutionalBackendBaseUrl } from '@/utils/api/gatewayProxy'
+import { normalizeInstitutionDomain } from '@/utils/auth/institutionDomain'
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
 
@@ -61,8 +62,13 @@ export async function resolveProviderMetadataOrigins({
   if (!organizations || typeof organizations[Symbol.iterator] !== 'function') {
     return []
   }
+  const institutionDomains = [...new Set(
+    Array.from(organizations)
+      .map(normalizeInstitutionDomain)
+      .filter(Boolean),
+  )]
 
-  const origins = await Promise.all(Array.from(organizations).map(async (organization) => {
+  const origins = await Promise.all(institutionDomains.map(async (organization) => {
     try {
       const backendUrl = await contract.getSchacHomeOrganizationBackend(organization)
       return toOrigin(backendUrl)
