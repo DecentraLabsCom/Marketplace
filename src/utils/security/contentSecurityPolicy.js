@@ -16,11 +16,11 @@ const defaultImageSources = () => unique([
   'https://cloudflare-ipfs.com',
   'https://gateway.pinata.cloud',
   'https://nftstorage.link',
-  ...readConfiguredSources('CSP_IMG_SRC', 'NEXT_PUBLIC_CSP_IMG_SRC'),
+  ...readConfiguredSources('CSP_IMG_SRC'),
 ])
 
 const defaultConnectSources = () => {
-  const configured = readConfiguredSources('CSP_CONNECT_SRC', 'NEXT_PUBLIC_CSP_CONNECT_SRC')
+  const configured = readConfiguredSources('CSP_CONNECT_SRC')
   // Institutional API calls are relayed through Marketplace same-origin routes.
   // Deployments may add narrowly scoped browser connections when genuinely needed.
   return unique([
@@ -31,11 +31,14 @@ const defaultConnectSources = () => {
 
 const frameSources = () => unique([
   "'self'",
-  ...readConfiguredSources('CSP_FRAME_SRC', 'NEXT_PUBLIC_CSP_FRAME_SRC'),
+  ...readConfiguredSources('CSP_FRAME_SRC'),
 ])
 
-export function buildContentSecurityPolicy({ nonce, isDevelopment = false } = {}) {
+export function buildContentSecurityPolicy({ nonce, isDevelopment = false, additionalConnectSources = [] } = {}) {
   if (!nonce) throw new Error('CSP nonce is required')
+  const trustedAdditionalConnectSources = Array.isArray(additionalConnectSources)
+    ? additionalConnectSources.filter((source) => typeof source === 'string' && SOURCE_TOKEN_PATTERN.test(source))
+    : []
 
   const directives = [
     "default-src 'self'",
@@ -44,7 +47,11 @@ export function buildContentSecurityPolicy({ nonce, isDevelopment = false } = {}
     isDevelopment ? "style-src-elem 'self' 'unsafe-inline'" : `style-src-elem 'self' 'nonce-${nonce}'`,
     "style-src-attr 'unsafe-inline'",
     `img-src ${defaultImageSources().join(' ')}`,
-    `connect-src ${defaultConnectSources().join(' ')}`,
+    `connect-src ${unique([
+      ...defaultConnectSources(),
+      ...trustedAdditionalConnectSources,
+      ...(isDevelopment ? ['http://127.0.0.1:8081', 'ws://127.0.0.1:8081'] : []),
+    ]).join(' ')}`,
     `frame-src ${frameSources().join(' ')}`,
     "frame-ancestors 'none'",
     "font-src 'self' data:",

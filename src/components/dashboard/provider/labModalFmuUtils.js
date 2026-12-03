@@ -1,9 +1,7 @@
 import devLog from '@/utils/dev/logger'
 import { buildDirectFmuDescribeUrl } from '@/utils/fmu/describeUrl'
 
-export async function resolveFmuDescribeHeaders(fmuFileName, gatewayUrl) {
-  if (!fmuFileName || !gatewayUrl) return {}
-
+async function resolveFmuDescribeHeaders(fmuFileName) {
   try {
     const tokenRes = await fetch(
       `/api/fmu/provider-describe-token?fmuFileName=${encodeURIComponent(fmuFileName)}`,
@@ -31,7 +29,7 @@ export async function verifyFmuReference(labData) {
     throw new Error('Access URI is required for FMU resources')
   }
 
-  const headers = await resolveFmuDescribeHeaders(fmuFileName, gatewayUrl)
+  const headers = await resolveFmuDescribeHeaders(fmuFileName)
   const describeUrl = labData?.id
     ? `/api/simulations/describe?fmuFileName=${encodeURIComponent(fmuFileName)}&labId=${encodeURIComponent(String(labData.id))}`
     : buildDirectFmuDescribeUrl(gatewayUrl, fmuFileName)

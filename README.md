@@ -25,8 +25,7 @@ laboratory infrastructure and publish its availability through the platform.
 - Production users authenticate with institutional SAML SSO. Microsoft Entra
   ID/OIDC is implemented on `feature/entra-id` and is available to the stable
   Preview; it becomes a production path when that branch is promoted to
-  `main`. CILogon/OIDC and verifiable credentials (including EBSI) use the same
-  provider-neutral session/evidence boundary as they are added.
+  `main`.
 - An institution owns the backend and managed wallet that authorize and execute its operations.
 - Service credits are internal units used to authorize reservations and are not redeemable for cash.
 - Reservations and provider changes are authorized through signed intents and a WebAuthn ceremony in the institutional backend.
@@ -44,19 +43,6 @@ flowchart LR
 ```
 
 The active chain configuration defaults to Sepolia. Configuring another network in a client library is not a production release; the contract address, ABI and deployment validation must be changed together.
-
-## For contributors
-
-Use Node.js 22 and npm 10 or later to run the application locally:
-
-```bash
-npm ci
-npm run dev
-```
-
-`npm run dev` starts Next.js with Turbopack. Configure a development identity
-provider, RPC endpoint, contract address and server-side session store before
-testing an institutional flow.
 
 ## Public documentation
 

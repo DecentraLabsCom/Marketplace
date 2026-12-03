@@ -2,11 +2,11 @@
  * Blockchain network configuration for the DecentraLabs Marketplace
  * Defines default chains and RPC endpoints for different providers
  */
-import { mainnet, polygon, sepolia } from 'wagmi/chains'
+import { mainnet, polygon, sepolia } from 'viem/chains'
 
 /**
  * Default blockchain chain for the application
- * @type {Object} Wagmi chain configuration object
+ * @type {Object} Chain configuration object
  */
 export const defaultChain = sepolia;
 
@@ -32,12 +32,6 @@ export const alchemyNetworks = {
   [sepolia.id]: process.env.NEXT_PUBLIC_ALCHEMY_SEPOLIA_URL,
 };
 
-export const moralisNetworks = {
-  //[mainnet.id]: process.env.NEXT_PUBLIC_MORALIS_MAINNET_URL,
-  //[polygon.id]: process.env.NEXT_PUBLIC_MORALIS_POLYGON_URL,
-  [sepolia.id]: process.env.NEXT_PUBLIC_MORALIS_SEPOLIA_URL,
-};
-
 export const ankrNetworks = {
   //[mainnet.id]: process.env.NEXT_PUBLIC_ANKR_MAINNET_URL,
   //[polygon.id]: process.env.NEXT_PUBLIC_ANKR_POLYGON_URL,
@@ -54,10 +48,4 @@ export const chainstackNetworks = {
   //[mainnet.id]: process.env.NEXT_PUBLIC_CHAINSTACK_MAINNET_URL,
   //[polygon.id]: process.env.NEXT_PUBLIC_CHAINSTACK_POLYGON_URL,
   [sepolia.id]: process.env.NEXT_PUBLIC_CHAINSTACK_SEPOLIA_URL,
-};
-
-export const infuraNetworks = {
-  [mainnet.id]: process.env.NEXT_PUBLIC_INFURA_MAINNET_URL,
-  [polygon.id]: process.env.NEXT_PUBLIC_INFURA_POLYGON_URL,
-  [sepolia.id]: process.env.NEXT_PUBLIC_INFURA_SEPOLIA_URL,
 };

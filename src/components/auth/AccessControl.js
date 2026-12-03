@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import PropTypes from 'prop-types'
 import { useRouter } from 'next/navigation'
 import { useUser } from '@/context/UserContext'
+import { hasFacultyAffiliation } from '@/utils/auth/roleValidation'
 import { Container } from '../ui/Layout'
 
 /**
@@ -31,20 +32,17 @@ export default function AccessControl({
   } = useUser();
   const router = useRouter();
   const isInstitutionRegistrationPending =
-    isSSO && (isInstitutionRegistrationLoading || institutionRegistrationStatus == null);
+    requireProvider &&
+    isSSO &&
+    (isInstitutionRegistrationLoading || institutionRegistrationStatus == null);
 
-  const isFaculty = () => {
-    if (!isSSO || !user) return false;
-    const userRole = (user.role || '').toLowerCase().trim();
-    const userScopedRole = (user.scopedRole || '').toLowerCase().trim();
-    return userRole.includes('faculty') || userScopedRole.includes('faculty');
-  };
+  const isFaculty = isSSO && hasFacultyAffiliation(user);
 
   const canAccessProviderDashboard = () => {
     if (!isSSO) return false;
     if (isProvider && !isProviderLoading) return true;
     if (isInstitutionRegistrationPending) return false;
-    return isFaculty() && isInstitutionRegistered;
+    return isFaculty && isInstitutionRegistered;
   };
 
   let hasAccess = false;
@@ -55,7 +53,7 @@ export default function AccessControl({
     if (!hasAccess && !isLoading && !isProviderLoading) {
       if (!isSSO) {
         accessMessage = "Institutional login is required to access the Lab Panel.";
-      } else if (!isFaculty()) {
+      } else if (!isFaculty) {
         accessMessage = "Only faculty members can access the Lab Panel.";
       } else if (!isInstitutionRegistered) {
         accessMessage = "Your institution is not registered yet. Please register it first.";

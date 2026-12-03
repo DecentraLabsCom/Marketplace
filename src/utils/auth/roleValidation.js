@@ -36,6 +36,14 @@ export const INSTITUTION_ADMIN_ENTITLEMENT =
 export const CANONICAL_PROVIDER_ROLE = 'provider';
 export const CANONICAL_ADMIN_ROLE = 'admin';
 
+export function getAffiliationRole(value) {
+  return typeof value === 'string' ? value.trim().toLowerCase().split('@', 1)[0] : '';
+}
+
+export function hasFacultyAffiliation(user) {
+  return [user?.role, user?.scopedRole].some((value) => getAffiliationRole(value) === 'faculty');
+}
+
 /**
  * Check if a user role is allowed for provider registration
  * @param {string} role - Primary role from SSO
@@ -43,18 +51,16 @@ export const CANONICAL_ADMIN_ROLE = 'admin';
  * @returns {Object} - {isValid: boolean, reason: string}
  */
 export function validateProviderRole(role, scopedRole = '') {
-  const userRole = (role || '').toLowerCase().trim();
-  const userScopedRole = (scopedRole || '').toLowerCase().trim();
   const canonicalRoles = new Set(
-    `${userRole},${userScopedRole}`
+    `${role || ''},${scopedRole || ''}`
       .split(/[\s,]+/)
-      .map((value) => value.trim())
+      .map(getAffiliationRole)
       .filter(Boolean),
   );
   
   // Check if explicitly denied first
-  const isDenied = PROVIDER_DENIED_ROLES.some(deniedRole => 
-    userRole.includes(deniedRole) || userScopedRole.includes(deniedRole)
+  const isDenied = PROVIDER_DENIED_ROLES.some(deniedRole =>
+    [...canonicalRoles].some((value) => value.includes(deniedRole))
   );
   
   if (isDenied) {
@@ -72,8 +78,8 @@ export function validateProviderRole(role, scopedRole = '') {
   }
   
   // Check if role is in allowed list
-  const isAllowed = PROVIDER_ALLOWED_ROLES.some(allowedRole => 
-    userRole.includes(allowedRole) || userScopedRole.includes(allowedRole)
+  const isAllowed = PROVIDER_ALLOWED_ROLES.some(allowedRole =>
+    [...canonicalRoles].some((value) => value.includes(allowedRole))
   );
   
   if (!isAllowed) {
