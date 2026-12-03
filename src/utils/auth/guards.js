@@ -19,6 +19,7 @@ import { cookies } from 'next/headers';
 import { getSessionFromCookies } from './sessionCookie';
 import { SessionStoreUnavailableError } from './sessionStore';
 import { getContractInstance } from '@/app/api/contract/utils/contractInstance';
+import { normalizeInstitutionDomain } from './institutionDomain';
 import { readLabCreatorPucHash, ZERO_BYTES32 } from '@/utils/blockchain/labCreatorHash';
 import { getPucHashFromSession } from './puc';
 import { getAffiliationRole } from './roleValidation';
@@ -166,15 +167,7 @@ function isTransientOwnershipError(error) {
 }
 
 function normalizeOrganizationDomain(value) {
-  if (!value || typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim().toLowerCase();
-  if (!trimmed) return null;
-  if (!/^[a-z0-9.-]+$/.test(trimmed)) {
-    return null;
-  }
-  return trimmed;
+  return normalizeInstitutionDomain(value);
 }
 
 async function resolveInstitutionWalletFromSession(session) {

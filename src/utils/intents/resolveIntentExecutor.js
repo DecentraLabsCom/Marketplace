@@ -1,5 +1,6 @@
 import { ethers } from 'ethers';
 import { getContractInstance } from '@/app/api/contract/utils/contractInstance';
+import { normalizeInstitutionDomain } from '@/utils/auth/institutionDomain';
 
 function resolveFallbackAddress() {
   const direct =
@@ -41,9 +42,8 @@ async function resolveInstitutionBackendExecutor(schacHomeOrganization) {
   if (!schacHomeOrganization) return null;
 
   const contract = await getContractInstance('diamond', true);
-  // Match LibInstitutionalOrg.normalizeOrganization before resolving the
-  // on-chain institution/backend mapping.
-  const normalizedOrganization = String(schacHomeOrganization).trim().toLowerCase();
+  const normalizedOrganization = normalizeInstitutionDomain(schacHomeOrganization);
+  if (!normalizedOrganization) return null;
   const orgHash = ethers.keccak256(ethers.toUtf8Bytes(normalizedOrganization));
   const institution = await contract.getInstitutionWalletByOrganizationHash(orgHash);
 

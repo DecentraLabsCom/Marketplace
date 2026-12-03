@@ -10,7 +10,7 @@ institution, approximate time and any correlation ID when contacting support.
 | Symptom | First check | Escalate to |
 | --- | --- | --- |
 | Institutional Login is unavailable | Confirm that the institution provides the configured SSO access. | Institution identity administrator |
-| An SSO user sees “Your institution is not registered yet” | Check which domain Marketplace used for the institutional wallet lookup. | Marketplace operator or institution identity administrator |
+| An SSO user sees “Your institution is not registered yet” | Check the registrable institution domain Marketplace used and confirm that the same key is registered on-chain and mapped to a backend. | Marketplace operator or institution identity administrator |
 | Registration is denied | The SSO account needs the institutional-admin entitlement or an allowed temporary faculty/staff/employee affiliation. | Institution administrator |
 | Pairing offer does not appear | Check that the operator used the current challenge, the challenge has not expired and the backend can reach Marketplace. Generate a new challenge if needed. | Backend operator |
 | Wallet or backend origin is wrong | Cancel the pairing. Correct the backend configuration and generate a new challenge; never approve a mismatched read-only value. | Institution administrator/backend operator |
@@ -32,14 +32,18 @@ Set `SAML_DIAGNOSTICS_DOMAINS` to the exact email domains under investigation,
 separated by commas, and deploy. In Vercel Runtime Logs, filter for
 `POST /api/auth/sso/saml2/callback` and search for `[SAML] Institution diagnostics`.
 The entry shows the email domain, whether `schacHomeOrganization` arrived and
-its valid domain value, the scoped affiliations, the domain used for the wallet lookup,
-and the effective scoped affiliation. It omits full email addresses, personal
-identifiers, and the SAML response. Clear the variable and redeploy afterwards.
+its valid domain value, the scoped affiliations, the canonical institution domain
+used for the wallet lookup, and the effective scoped affiliation. It omits full
+email addresses, personal identifiers, and the SAML response. Clear the variable
+and redeploy afterwards.
+
+Marketplace resolves institution IDs to the registrable domain using public-suffix
+data. For example, `dept.example.edu` resolves to `example.edu`; registry and
+backend entries must use that canonical institution key.
 
 Marketplace keeps the received scoped affiliations in the server session and
-selects one effective role for the institution. `faculty` takes precedence,
-followed by `staff`, `employee`, and affiliations without provider registration
-privileges. When the home organization is absent, valid scoped affiliations must
-agree on one domain before Marketplace selects a scoped role.
+selects one effective role only from scopes that resolve to the session's
+canonical institution domain. `faculty` takes precedence, followed by `staff`,
+`employee`, and affiliations without provider registration privileges.
 
-Last reviewed: 2026-12-02
+Last reviewed: 2026-12-03
