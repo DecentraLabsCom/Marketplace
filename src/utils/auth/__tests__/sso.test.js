@@ -744,6 +744,20 @@ describe("SSO Utilities", () => {
       });
     });
 
+    test("collapses department domains for institution identity while preserving role scope", async () => {
+      const affiliations = ["faculty@dept.example.edu"];
+      mockSamlAttributes({ ePSA: affiliations });
+
+      expect(await parseSAMLResponse("saml-response-data")).toMatchObject({
+        affiliation: "example.edu",
+        schacHomeOrganization: null,
+        role: "faculty@dept.example.edu",
+        scopedRole: "faculty@dept.example.edu",
+        eduPersonScopedAffiliation: "faculty@dept.example.edu",
+        eduPersonScopedAffiliations: affiliations,
+      });
+    });
+
     test("uses the unscoped role when the assertion has no scoped affiliations", async () => {
       mockSamlAttributes({ sHO: "pucv.cl", ePA: "staff" });
 
