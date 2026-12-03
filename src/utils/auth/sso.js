@@ -9,7 +9,7 @@ import devLog from '@/utils/dev/logger'
 import { createSessionCookie } from './sessionCookie'
 import { deleteServerSession } from './sessionStore'
 import { registerSamlSessionBinding } from './samlSessionStateStore'
-import { normalizeInstitutionDomain, resolveInstitutionDomain } from './institutionDomain'
+import { resolveInstitutionDomain } from './institutionDomain'
 import { shouldIncludeEduPersonTargetedId } from './puc'
 import { getSamlServiceProviderUrls } from './samlServiceProviderUrls'
 import { PROVIDER_ALLOWED_ROLES } from './roleValidation'
@@ -462,14 +462,20 @@ export async function parseSAMLResponse(samlResponse) {
         getFirstAttribute(attrs, SCOPED_AFFILIATION_KEYS),
         email,
       ])
-      // Collapse department scopes to the same institution key used for the
-      // registry, while keeping the selected raw scope in the session.
+      const scopedDomains = new Set(validScopedAffiliations.map(({ rawDomain }) => rawDomain))
+      // Keep role scopes exact; only the institutional identity key collapses
+      // department domains. Without a home organization, infer a role only
+      // when every valid scoped affiliation has the same asserted domain.
+      const roleDomain = normalizeSamlDomain(schacHomeOrganization) || (
+        scopedDomains.size === 1 ? [...scopedDomains][0] : null
+      )
+      // Do not promote a department-scoped role to the institution scope.
       const roles = new Set(validScopedAffiliations
-        .filter(({ rawDomain }) => normalizeInstitutionDomain(rawDomain) === affiliation)
+        .filter(({ rawDomain }) => roleDomain && rawDomain === roleDomain)
         .map(({ role }) => role))
       const effectiveRole = SCOPED_AFFILIATION_PRIORITY.find((role) => roles.has(role))
       const selectedAffiliation = validScopedAffiliations.find(({ role, rawDomain }) => (
-        role === effectiveRole && normalizeInstitutionDomain(rawDomain) === affiliation
+        role === effectiveRole && rawDomain === roleDomain
       ))
       const scopedAffiliation = selectedAffiliation
         ? `${selectedAffiliation.role}@${selectedAffiliation.rawDomain}`
