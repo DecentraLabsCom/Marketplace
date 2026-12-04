@@ -141,12 +141,10 @@ export function InstitutionalOnboardingModal({
               Add a passkey for this device
             </h3>
             <p className="text-gray-600 text-sm">
-              Your institution will open a secure registration page. On Windows,
-              choose Windows Hello or this device if offered, then confirm with
-              your Windows Hello PIN or biometrics. The PIN stays on your device;
-              Marketplace never receives it. If Windows Hello is not set up on
-              this PC, configure it first in Windows Settings under Accounts and
-              Sign-in options.
+              Register through your institution&apos;s secure page. On Windows,
+              use Windows Hello with your PIN or biometrics; the PIN stays on
+              this device. Set it up in Windows Settings under Accounts and
+              Sign-in options if needed.
             </p>
           </div>
 
@@ -161,7 +159,7 @@ export function InstitutionalOnboardingModal({
               Cancel
             </Button>
             <Button variant="primary" onClick={handleRegisterHere} disabled={!hasBackend}>
-              Continue to registration
+              Continue
             </Button>
           </div>
         </div>
