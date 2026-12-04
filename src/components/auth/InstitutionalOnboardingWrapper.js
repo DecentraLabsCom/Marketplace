@@ -22,6 +22,7 @@ export function InstitutionalOnboardingWrapper() {
   const { 
     isSSO,
     showOnboardingModal,
+    isAddingPasskey,
     closeOnboardingModal,
     handleOnboardingComplete,
     handleOnboardingSkip,
@@ -35,6 +36,7 @@ export function InstitutionalOnboardingWrapper() {
   return (
     <InstitutionalOnboardingModal
       isOpen={showOnboardingModal}
+      additionalPasskeyMode={isAddingPasskey}
       onClose={closeOnboardingModal}
       onComplete={handleOnboardingComplete}
       onSkip={handleOnboardingSkip}

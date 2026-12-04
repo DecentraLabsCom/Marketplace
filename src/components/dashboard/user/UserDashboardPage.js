@@ -20,7 +20,7 @@ import CreditAccountPanel from '@/components/dashboard/user/CreditAccountPanel'
 import { mapBookingsForCalendar } from '@/utils/booking/calendarBooking'
 import { canFetchUserBookings } from '@/utils/auth/bookingAccess'
 import { hasInstitutionRegistrationPrivilege } from '@/utils/auth/roleValidation'
-import { CreditCard } from 'lucide-react'
+import { CreditCard, KeyRound } from 'lucide-react'
 import devLog from '@/utils/dev/logger'
 import useCurrentTime from '@/hooks/useCurrentTime'
 import {
@@ -45,6 +45,7 @@ export default function UserDashboard() {
     isProvider,
     isProviderLoading,
     institutionRegistrationStatus,
+    openPasskeyRegistration,
     address,
   } = useUser();
   const institutionName = user?.institutionName || user?.organizationName || user?.affiliation || null;
@@ -489,6 +490,29 @@ export default function UserDashboard() {
         <DashboardHeader title="User Dashboard" />
 
         <div>
+          {isSSO && institutionRegistrationStatus === 'registered' && (
+            <section className="mb-6 flex flex-col gap-4 rounded-xl border border-white/15 bg-white/5 p-5 text-white sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="flex items-center gap-2 text-lg font-semibold">
+                  <KeyRound className="size-5" aria-hidden="true" />
+                  Passkeys
+                </h2>
+                <p className="mt-1 max-w-2xl text-sm text-white/75">
+                  Add another passkey for this device. Windows Hello can use your
+                  PIN or biometrics; Windows keeps the PIN on this device.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={openPasskeyRegistration}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-hover-dark"
+              >
+                <KeyRound className="size-4" aria-hidden="true" />
+                Add passkey
+              </button>
+            </section>
+          )}
+
           <div className="bg-white shadow-md rounded-lg p-6 mb-6 w-1/6 h-1/3 
             hidden">
             <h2 className="text-2xl font-semibold mb-4 text-gray-800 text-center">

@@ -84,6 +84,7 @@ function UserDataCore({ children }) {
     // Institutional onboarding state (WebAuthn credential at IB)
     const [institutionalOnboardingStatus, setInstitutionalOnboardingStatus] = useState(null); // null, 'pending', 'required', 'completed', 'advisory', 'no_backend', 'unavailable'
     const [showOnboardingModal, setShowOnboardingModal] = useState(false);
+    const [isAddingPasskey, setIsAddingPasskey] = useState(false);
     const onboardingStableUserIdRef = useRef(null);
     const samlReauthenticationStartedRef = useRef(false);
 
@@ -492,6 +493,7 @@ function UserDataCore({ children }) {
         // Reset institutional onboarding state on logout
         setInstitutionalOnboardingStatus(null);
         setShowOnboardingModal(false);
+        setIsAddingPasskey(false);
         devLog.log('🔒 Logout flag set - ALL SSO queries now disabled');
         
         // Small delay to ensure state propagates and disables queries
@@ -596,23 +598,32 @@ function UserDataCore({ children }) {
     const handleOnboardingComplete = useCallback(() => {
         devLog.log('[InstitutionalOnboarding] Onboarding completed successfully');
         markBrowserPasskeyVerified();
+        setIsAddingPasskey(false);
         setInstitutionalOnboardingStatus('completed');
         setShowOnboardingModal(false);
     }, [markBrowserPasskeyVerified]);
 
     const handleOnboardingSkip = useCallback(() => {
         devLog.log('[InstitutionalOnboarding] User skipped onboarding');
+        setIsAddingPasskey(false);
         setInstitutionalOnboardingStatus('pending');
         setShowOnboardingModal(false);
     }, []);
 
     const openOnboardingModal = useCallback(() => {
         if (institutionalOnboardingStatus === 'no_backend') return;
+        setIsAddingPasskey(false);
         if (institutionalOnboardingStatus === 'completed') {
             setInstitutionalOnboardingStatus('advisory');
         }
         setShowOnboardingModal(true);
     }, [institutionalOnboardingStatus]);
+
+    const openPasskeyRegistration = useCallback(() => {
+        if (institutionRegistrationStatus !== 'registered') return;
+        setIsAddingPasskey(true);
+        setShowOnboardingModal(true);
+    }, [institutionRegistrationStatus]);
 
     const closeOnboardingModal = useCallback(() => {
         if (institutionalOnboardingStatus === 'advisory') {
@@ -621,6 +632,7 @@ function UserDataCore({ children }) {
         if (institutionalOnboardingStatus === 'completed') {
             markBrowserPasskeyVerified();
         }
+        setIsAddingPasskey(false);
         setShowOnboardingModal(false);
     }, [dismissBrowserAdvisory, institutionalOnboardingStatus, markBrowserPasskeyVerified]);
 
@@ -643,6 +655,7 @@ function UserDataCore({ children }) {
         // Institutional onboarding state
         institutionalOnboardingStatus,
         showOnboardingModal,
+        isAddingPasskey,
         needsInstitutionalOnboarding: institutionalOnboardingStatus === 'required' || institutionalOnboardingStatus === 'pending',
         isInstitutionallyOnboarded: institutionalOnboardingStatus === 'completed' || institutionalOnboardingStatus === 'advisory',
         institutionRegistrationStatus,
@@ -659,6 +672,7 @@ function UserDataCore({ children }) {
         
         // Institutional onboarding actions
         openOnboardingModal,
+        openPasskeyRegistration,
         closeOnboardingModal,
         handleOnboardingComplete,
         handleOnboardingSkip,

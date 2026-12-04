@@ -50,6 +50,9 @@ browser behavior.
 
 ### Authentication
 
+- Added a **Passkeys** section to the User Dashboard so institutional users can
+  register an additional device passkey after initial onboarding. The
+  registration guidance explains Windows Hello PIN and biometric handling.
 - Added a device authorization flow for reserved IC2IS2 experiments at
   `/api/ic2is2/device` using short-lived verification codes and PKCE.
   `gateway_fmu_session` is the first supported capability. Approval requires
