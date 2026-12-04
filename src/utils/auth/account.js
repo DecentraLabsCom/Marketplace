@@ -95,21 +95,23 @@ export default function Account() {
               <span className="text-sm text-hover-dark">{institutionName}</span>
               <span className="text-sm text-text-secondary">{accountEmail}</span>
             </button>
-            {accountActionsOpen && (
-              <div
-                id="account-passkey-action"
-                role="dialog"
-                aria-label="Account actions"
-                aria-modal="false"
-                className="absolute right-0 top-full z-50 mt-2 rounded-lg border border-white/15 bg-slate-950 p-2 shadow-xl"
-              >
-                <span
-                  aria-hidden="true"
-                  className="absolute -top-2 left-0 block h-2 w-full"
-                />
+            <div
+              id="account-passkey-action"
+              role="dialog"
+              aria-label="Account actions"
+              aria-modal="false"
+              aria-hidden={!accountActionsOpen}
+              className={`absolute right-0 top-full z-50 origin-top-right pt-2 transition-all duration-150 ease-out ${
+                accountActionsOpen
+                  ? 'translate-y-0 scale-100 opacity-100 pointer-events-auto'
+                  : 'translate-y-1 scale-95 opacity-0 pointer-events-none'
+              }`}
+            >
+              <div className="rounded-lg border border-white/15 bg-slate-950 p-2 shadow-xl">
                 <button
                   type="button"
                   title="Register a passkey for this device"
+                  tabIndex={accountActionsOpen ? 0 : -1}
                   className="whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
                   onClick={() => {
                     openPasskeyRegistration()
@@ -119,7 +121,7 @@ export default function Account() {
                   Add passkey
                 </button>
               </div>
-            )}
+            </div>
           </div>
         ) : (
           <div className="pointer-events-none flex flex-col items-center">
