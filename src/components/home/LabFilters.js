@@ -192,7 +192,7 @@ export default function LabFilters({
               onClick={handleFilterReset}
               aria-label="Clear filters"
               title="Clear filters"
-              className="absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded text-brand transition-colors hover:bg-slate-100 hover:text-hover-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+              className="absolute right-3 top-1 inline-flex size-8 items-center justify-center rounded text-brand transition-colors hover:bg-slate-100 hover:text-hover-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
               disabled={effectiveLoading}
             >
               <FilterX className="size-5" aria-hidden="true" />
