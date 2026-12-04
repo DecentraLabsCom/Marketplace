@@ -50,8 +50,8 @@ browser behavior.
 
 ### Authentication
 
-- Added a **Passkeys** section to the User Dashboard so institutional users can
-  register an additional device passkey after initial onboarding. The
+- Added **Add passkey** to the account details popover so institutional users
+  can register an additional device passkey after initial onboarding. The
   registration guidance explains Windows Hello PIN and biometric handling.
 - Kept SSO users from unregistered institutions in the Marketplace. The User
   Dashboard now shows a dismissible registration notice each time it is opened
