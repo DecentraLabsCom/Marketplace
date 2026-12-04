@@ -26,6 +26,7 @@ export default function Account() {
   } = useUser();
   const [accountActionsOpen, setAccountActionsOpen] = useState(false)
   const accountDetailsRef = useRef(null)
+  const hoverTimerRef = useRef(null)
   const canAddPasskey = Boolean(
     isLoggedIn &&
     isSSO &&
@@ -35,16 +36,39 @@ export default function Account() {
   const institutionName = user?.institutionName || user?.affiliation || user?.name
   const accountEmail = user?.email || user?.id || formatAddress(address)
 
+  const clearHoverTimer = () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current)
+      hoverTimerRef.current = null
+    }
+  }
+
+  const scheduleAccountActions = (open) => {
+    clearHoverTimer()
+    hoverTimerRef.current = window.setTimeout(() => {
+      setAccountActionsOpen(open)
+      hoverTimerRef.current = null
+    }, 120)
+  }
+
   useEffect(() => {
     if (!accountActionsOpen) return undefined
 
     const closeOnOutsidePointer = (event) => {
       if (!accountDetailsRef.current?.contains(event.target)) {
+        if (hoverTimerRef.current !== null) {
+          window.clearTimeout(hoverTimerRef.current)
+          hoverTimerRef.current = null
+        }
         setAccountActionsOpen(false)
       }
     }
     const closeOnEscape = (event) => {
       if (event.key === 'Escape') {
+        if (hoverTimerRef.current !== null) {
+          window.clearTimeout(hoverTimerRef.current)
+          hoverTimerRef.current = null
+        }
         setAccountActionsOpen(false)
         accountDetailsRef.current?.querySelector('button')?.focus()
       }
@@ -57,6 +81,12 @@ export default function Account() {
       document.removeEventListener('keydown', closeOnEscape)
     }
   }, [accountActionsOpen])
+
+  useEffect(() => () => {
+    if (hoverTimerRef.current !== null) {
+      window.clearTimeout(hoverTimerRef.current)
+    }
+  }, [])
 
   const handleLogout = async () => {
     try {
@@ -75,22 +105,29 @@ export default function Account() {
         canAddPasskey ? (
           <div
             ref={accountDetailsRef}
-            className="relative flex flex-col items-center"
-            onMouseEnter={() => setAccountActionsOpen(true)}
-            onMouseLeave={() => setAccountActionsOpen(false)}
-            onFocus={() => setAccountActionsOpen(true)}
+            className="relative z-50 flex w-max flex-col items-center"
+            onMouseEnter={() => scheduleAccountActions(true)}
+            onMouseLeave={() => scheduleAccountActions(false)}
+            onFocus={() => {
+              clearHoverTimer()
+              setAccountActionsOpen(true)
+            }}
             onBlur={(event) => {
               if (!event.currentTarget.contains(event.relatedTarget)) {
+                clearHoverTimer()
                 setAccountActionsOpen(false)
               }
             }}
           >
             <button
               type="button"
-              className="flex flex-col items-center bg-transparent p-0 text-center hover:opacity-80 focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="flex w-full flex-col items-center bg-header-bg px-3 py-1.5 text-center transition-colors hover:bg-hover-dark/5 focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               aria-expanded={accountActionsOpen}
               aria-controls="account-passkey-action"
-              onClick={() => setAccountActionsOpen(true)}
+              onClick={() => {
+                clearHoverTimer()
+                setAccountActionsOpen(true)
+              }}
             >
               <span className="text-sm text-hover-dark">{institutionName}</span>
               <span className="text-sm text-text-secondary">{accountEmail}</span>
@@ -101,19 +138,20 @@ export default function Account() {
               aria-label="Account actions"
               aria-modal="false"
               aria-hidden={!accountActionsOpen}
-              className={`absolute right-0 top-full z-50 origin-top-right pt-2 transition-all duration-150 ease-out ${
+              className={`absolute right-0 top-full z-50 w-full origin-top transition-all duration-200 ease-out ${
                 accountActionsOpen
-                  ? 'translate-y-0 scale-100 opacity-100 pointer-events-auto'
-                  : 'translate-y-1 scale-95 opacity-0 pointer-events-none'
+                  ? 'translate-y-0 scale-y-100 opacity-100 pointer-events-auto'
+                  : '-translate-y-1 scale-y-95 opacity-0 pointer-events-none'
               }`}
             >
-              <div className="rounded-lg border border-white/15 bg-slate-950 p-2 shadow-xl">
+              <div className="w-full rounded-b-md border border-t-0 border-hover-dark/15 bg-header-bg shadow-md">
                 <button
                   type="button"
                   title="Register a passkey for this device"
                   tabIndex={accountActionsOpen ? 0 : -1}
-                  className="whitespace-nowrap rounded-md px-3 py-2 text-sm font-semibold text-white hover:bg-white/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+                  className="w-full px-3 py-2 text-center text-sm font-semibold text-hover-dark transition-colors hover:bg-hover-dark/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                   onClick={() => {
+                    clearHoverTimer()
                     openPasskeyRegistration()
                     setAccountActionsOpen(false)
                   }}
