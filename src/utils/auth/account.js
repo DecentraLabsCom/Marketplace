@@ -103,6 +103,10 @@ export default function Account() {
                 aria-modal="false"
                 className="absolute right-0 top-full z-50 mt-2 rounded-lg border border-white/15 bg-slate-950 p-2 shadow-xl"
               >
+                <span
+                  aria-hidden="true"
+                  className="absolute -top-2 left-0 block h-2 w-full"
+                />
                 <button
                   type="button"
                   title="Register a passkey for this device"
