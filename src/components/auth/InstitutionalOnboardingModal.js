@@ -65,6 +65,7 @@ Spinner.propTypes = {
  */
 export function InstitutionalOnboardingModal({ 
   isOpen, 
+  additionalPasskeyMode = false,
   onClose, 
   onComplete,
   onSkip,
@@ -81,7 +82,10 @@ export function InstitutionalOnboardingModal({
     redirectToCeremony,
     checkOnboardingStatus,
     reset,
-  } = useInstitutionalOnboarding({ autoPoll: true, autoCheck: isOpen })
+  } = useInstitutionalOnboarding({
+    autoPoll: true,
+    autoCheck: isOpen && !additionalPasskeyMode,
+  })
 
   // Notify parent only when an onboarding ceremony actually completes.
   // "Advisory" paths can report isCompleted=true (IB has credential) but
@@ -124,6 +128,46 @@ export function InstitutionalOnboardingModal({
 
   // Render content based on state
   const renderContent = () => {
+    if (additionalPasskeyMode && ![
+      OnboardingState.INITIATING,
+      OnboardingState.REDIRECTING,
+      OnboardingState.AWAITING_COMPLETION,
+      OnboardingState.POLLING,
+    ].includes(state)) {
+      return (
+        <div className="space-y-4">
+          <div className="text-center">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              Add a passkey for this device
+            </h3>
+            <p className="text-gray-600 text-sm">
+              Your institution will open a secure registration page. On Windows,
+              choose Windows Hello or this device if offered, then confirm with
+              your Windows Hello PIN or biometrics. The PIN stays on your device;
+              Marketplace never receives it. If Windows Hello is not set up on
+              this PC, configure it first in Windows Settings under Accounts and
+              Sign-in options.
+            </p>
+          </div>
+
+          {error && (
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              {error}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={handleClose}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleRegisterHere} disabled={!hasBackend}>
+              Continue to registration
+            </Button>
+          </div>
+        </div>
+      )
+    }
+
     const advisoryNeeded =
       keyStatus?.hasCredential &&
       keyStatus?.hasPlatformCredential === false &&
@@ -372,8 +416,9 @@ export function InstitutionalOnboardingModal({
     }
   }
 
-  const modalTitle =
-    state === OnboardingState.IDLE || state === OnboardingState.CHECKING
+  const modalTitle = additionalPasskeyMode
+    ? 'Add a Passkey'
+    : state === OnboardingState.IDLE || state === OnboardingState.CHECKING
       ? 'Checking your access'
       : state === OnboardingState.STATUS_UNAVAILABLE
         ? 'Temporary service issue'
@@ -403,6 +448,7 @@ export function InstitutionalOnboardingModal({
 
 InstitutionalOnboardingModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
+  additionalPasskeyMode: PropTypes.bool,
   onClose: PropTypes.func.isRequired,
   onComplete: PropTypes.func,
   onSkip: PropTypes.func,
