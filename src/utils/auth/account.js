@@ -121,7 +121,7 @@ export default function Account() {
           >
             <button
               type="button"
-              className="flex w-full flex-col items-center bg-header-bg px-3 py-1.5 text-center transition-colors hover:bg-hover-dark/5 focus-visible:rounded-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+              className="flex w-full flex-col items-center bg-header-bg px-3 py-1.5 text-center transition-colors hover:bg-hover-dark/5 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               aria-expanded={accountActionsOpen}
               aria-controls="account-passkey-action"
               onClick={() => {
