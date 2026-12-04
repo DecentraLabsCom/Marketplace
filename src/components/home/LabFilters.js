@@ -4,6 +4,7 @@
  */
 import React, { useEffect, useState } from 'react'
 import PropTypes from 'prop-types'
+import { FilterX } from 'lucide-react'
 import { MARKET_LISTING_OPTIONS } from '@/utils/market/marketListings'
 import { MARKET_SORT_OPTIONS } from '@/utils/market/marketSorts'
 
@@ -183,8 +184,20 @@ export default function LabFilters({
           id="market-filter-panel"
           role="region"
           aria-label="Filter options"
-          className="mt-3 rounded-lg border border-slate-200 bg-white p-4 shadow-md"
+          className="relative mt-3 rounded-lg border border-slate-200 bg-white p-4 shadow-md"
         >
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={handleFilterReset}
+              aria-label="Clear filters"
+              title="Clear filters"
+              className="absolute right-3 top-3 inline-flex size-8 items-center justify-center rounded text-brand transition-colors hover:bg-slate-100 hover:text-hover-dark focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={effectiveLoading}
+            >
+              <FilterX className="size-5" aria-hidden="true" />
+            </button>
+          )}
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label htmlFor="category-filter" className="mb-1 block text-sm font-semibold text-hover-dark">
@@ -262,22 +275,6 @@ export default function LabFilters({
               </select>
             </div>
           </div>
-
-          {activeFilterCount > 0 && (
-            <div className="mt-4 flex items-center justify-between gap-3 border-t border-slate-200 pt-3">
-              <span className="text-xs text-slate-500">
-                {activeFilterCount} active {activeFilterCount === 1 ? 'filter' : 'filters'}
-              </span>
-              <button
-                type="button"
-                onClick={handleFilterReset}
-                className="text-sm font-semibold text-brand underline-offset-2 hover:text-hover-dark hover:underline disabled:opacity-50"
-                disabled={effectiveLoading}
-              >
-                Clear filters
-              </button>
-            </div>
-          )}
         </div>
       )}
     </section>
