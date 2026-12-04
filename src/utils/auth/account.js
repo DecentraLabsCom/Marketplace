@@ -21,11 +21,14 @@ export default function Account() {
     address,
     user,
     institutionRegistrationStatus,
+    isAddingPasskey,
     openPasskeyRegistration,
     logoutSSO,
   } = useUser();
   const [accountActionsOpen, setAccountActionsOpen] = useState(false)
   const accountDetailsRef = useRef(null)
+  const accountTriggerRef = useRef(null)
+  const suppressAccountActionsRef = useRef(false)
   const hoverTimerRef = useRef(null)
   const canAddPasskey = Boolean(
     isLoggedIn &&
@@ -82,6 +85,15 @@ export default function Account() {
     }
   }, [accountActionsOpen])
 
+  useEffect(() => {
+    if (isAddingPasskey || !suppressAccountActionsRef.current) return
+
+    // Keep the menu closed if the modal closes while the pointer is still over it.
+    if (!accountDetailsRef.current?.matches(':hover')) {
+      suppressAccountActionsRef.current = false
+    }
+  }, [isAddingPasskey])
+
   useEffect(() => () => {
     if (hoverTimerRef.current !== null) {
       window.clearTimeout(hoverTimerRef.current)
@@ -106,9 +118,18 @@ export default function Account() {
           <div
             ref={accountDetailsRef}
             className="relative z-50 flex w-max flex-col items-center"
-            onMouseEnter={() => scheduleAccountActions(true)}
-            onMouseLeave={() => scheduleAccountActions(false)}
-            onFocus={() => {
+            onMouseEnter={() => {
+              if (!suppressAccountActionsRef.current) scheduleAccountActions(true)
+            }}
+            onMouseLeave={() => {
+              scheduleAccountActions(false)
+              if (!isAddingPasskey) suppressAccountActionsRef.current = false
+            }}
+            onFocus={(event) => {
+              if (
+                suppressAccountActionsRef.current ||
+                event.target !== accountTriggerRef.current
+              ) return
               clearHoverTimer()
               setAccountActionsOpen(true)
             }}
@@ -120,6 +141,7 @@ export default function Account() {
             }}
           >
             <button
+              ref={accountTriggerRef}
               type="button"
               className="flex w-full flex-col items-center bg-header-bg px-3 py-1.5 text-center transition-colors hover:bg-hover-dark/5 focus-visible:rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
               aria-expanded={accountActionsOpen}
@@ -152,8 +174,9 @@ export default function Account() {
                   className="w-full px-3 py-2 text-center text-sm font-semibold text-hover-dark transition-colors hover:bg-hover-dark/5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
                   onClick={() => {
                     clearHoverTimer()
-                    openPasskeyRegistration()
+                    suppressAccountActionsRef.current = true
                     setAccountActionsOpen(false)
+                    openPasskeyRegistration()
                   }}
                 >
                   Add passkey
