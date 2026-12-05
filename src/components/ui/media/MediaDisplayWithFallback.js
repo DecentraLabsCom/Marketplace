@@ -44,6 +44,18 @@ const isMetadataImageProxyPath = (path) => (
   typeof path === 'string' && path.startsWith('/api/metadata/image?')
 )
 
+const getFitWidthPdfUrl = (src) => {
+  const fragmentIndex = src.indexOf('#')
+  const baseUrl = fragmentIndex === -1 ? src : src.slice(0, fragmentIndex)
+  const existingFragment = fragmentIndex === -1 ? '' : src.slice(fragmentIndex + 1)
+  const params = new URLSearchParams(existingFragment)
+
+  params.delete('zoom')
+  params.set('view', 'FitH')
+
+  return `${baseUrl}#${params.toString()}`
+}
+
 const LAB_PLACEHOLDER_PATH = '/labs/lab_placeholder.png'
 
 /**
@@ -377,7 +389,7 @@ export default function MediaDisplayWithFallback({
         }
         return (
           <iframe 
-            src={currentDocSrc} // Use the URL determined by the fetch logic
+            src={getFitWidthPdfUrl(currentDocSrc)}
             title={title} 
             className={className}
             // iframe width/height attributes only accept pixel numbers; use CSS for values like "100%".
