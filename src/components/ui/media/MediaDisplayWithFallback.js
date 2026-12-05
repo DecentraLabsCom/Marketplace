@@ -44,16 +44,18 @@ const isMetadataImageProxyPath = (path) => (
   typeof path === 'string' && path.startsWith('/api/metadata/image?')
 )
 
-const getFitWidthPdfUrl = (src) => {
-  const fragmentIndex = src.indexOf('#')
-  const baseUrl = fragmentIndex === -1 ? src : src.slice(0, fragmentIndex)
-  const existingFragment = fragmentIndex === -1 ? '' : src.slice(fragmentIndex + 1)
-  const params = new URLSearchParams(existingFragment)
+const isMetadataPdfProxyPath = (path) => {
+  if (typeof path !== 'string') return false
 
-  params.delete('zoom')
-  params.set('view', 'FitH')
+  try {
+    const proxyUrl = new URL(path, 'https://marketplace.invalid')
+    if (proxyUrl.pathname !== '/api/metadata/document') return false
 
-  return `${baseUrl}#${params.toString()}`
+    const documentUrl = proxyUrl.searchParams.get('uri')
+    return Boolean(documentUrl && /\.pdf$/i.test(new URL(documentUrl).pathname))
+  } catch {
+    return false
+  }
 }
 
 const LAB_PLACEHOLDER_PATH = '/labs/lab_placeholder.png'
@@ -205,6 +207,15 @@ export default function MediaDisplayWithFallback({
       if (!urlToAttempt) {
         setHasDocError(true);
         setIsLoadingDoc(false);
+        return;
+      }
+
+      // The metadata proxy validates and scans PDFs before returning them inline.
+      // Loading it directly avoids fetching the same PDF again in the iframe.
+      if (isMetadataPdfProxyPath(urlToAttempt)) {
+        setCurrentDocSrc(urlToAttempt);
+        setIsLoadingDoc(false);
+        setHasDocError(false);
         return;
       }
 
@@ -389,7 +400,7 @@ export default function MediaDisplayWithFallback({
         }
         return (
           <iframe 
-            src={getFitWidthPdfUrl(currentDocSrc)}
+            src={currentDocSrc} // Use the URL determined by the fetch logic
             title={title} 
             className={className}
             // iframe width/height attributes only accept pixel numbers; use CSS for values like "100%".
