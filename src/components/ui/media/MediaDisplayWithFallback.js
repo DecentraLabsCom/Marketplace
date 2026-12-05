@@ -379,9 +379,14 @@ export default function MediaDisplayWithFallback({
           <iframe 
             src={currentDocSrc} // Use the URL determined by the fetch logic
             title={title} 
-            height={height} 
-            width={width} 
             className={className}
+            // iframe width/height attributes only accept pixel numbers; use CSS for values like "100%".
+            style={{
+              display: 'block',
+              width: width ?? '100%',
+              height: height ?? '100%',
+              ...style
+            }}
             referrerPolicy="no-referrer"
             allow=""
             onError={() => {
