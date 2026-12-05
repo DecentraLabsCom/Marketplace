@@ -72,13 +72,7 @@ describe("FMU Provider - Create FMU resource", () => {
   };
 
   const openAddNewLabModal = () => {
-    cy.get("body").then(($body) => {
-      const hasOpenDialog = $body.find('[role="dialog"]').length > 0;
-      if (!hasOpenDialog) {
-        cy.contains("button", "Add New Lab").should("be.visible").click();
-      }
-    });
-
+    cy.contains("button", "Add New Lab").should("be.visible").click();
     cy.contains("h2", "Add New Lab").should("be.visible");
   };
 
