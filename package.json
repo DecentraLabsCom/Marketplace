@@ -101,7 +101,7 @@
     "jest": "^30.5.2",
     "jest-environment-jsdom": "^30.5.2",
     "nyc": "^18.0.0",
-    "postcss": "^8.5.32",
+    "postcss": "^8.5.34",
     "start-server-and-test": "^3.0.13",
     "tailwindcss": "^4.2.4",
     "typescript": "^5.9.3",
