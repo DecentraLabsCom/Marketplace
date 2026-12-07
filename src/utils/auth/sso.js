@@ -78,7 +78,6 @@ const EXPECTED_SAML_ATTRIBUTE_KEYS = new Set([
 const SAML_ATTRIBUTE_GROUPS = {
   required: [
     { label: 'eduPersonPrincipalName', keys: ['eduPersonPrincipalName', 'urn:oid:1.3.6.1.4.1.25178.1.2.6', 'urn:oid:1.3.6.1.4.1.5923.1.1.1.6', 'ePPN'] },
-    { label: 'mail',                   keys: ['mail', 'urn:oid:0.9.2342.19200300.100.1.3'] },
   ],
   // personName is derived: displayName OR (givenName AND sn)
   personName: {
@@ -87,6 +86,7 @@ const SAML_ATTRIBUTE_GROUPS = {
     sn:          ['sn',          'urn:oid:2.5.4.4'],
   },
   optional: [
+    { label: 'mail',                       keys: ['mail', 'urn:oid:0.9.2342.19200300.100.1.3'] },
     { label: 'eduPersonTargetedID',      keys: ['eduPersonTargetedID',      'urn:oid:1.3.6.1.4.1.5923.1.1.1.10', 'ePTI'] },
     { label: 'schacHomeOrganization',    keys: ['schacHomeOrganization',    'urn:oid:1.3.6.1.4.1.25178.1.2.9',   'sHO'] },
     { label: 'eduPersonScopedAffiliation', keys: SCOPED_AFFILIATION_KEYS },
@@ -438,9 +438,6 @@ export async function parseSAMLResponse(samlResponse) {
         return reject(new Error(`Missing required SAML attribute: eduPersonPrincipalName. Received keys: ${Object.keys(attrs).join(', ')}`))
       }
       const email = getFirstAttribute(attrs, ['mail', 'urn:oid:0.9.2342.19200300.100.1.3'])
-      if (!email) {
-        return reject(new Error('Missing required SAML attribute: mail'))
-      }
       const displayName = getFirstAttribute(attrs, ['displayName', 'urn:oid:2.16.840.1.113730.3.1.241', 'dispN', 'cn']) // dispN/cn: RedIRIS SIR abbreviated forms
       const givenName = getFirstAttribute(attrs, ['givenName', 'urn:oid:2.5.4.42', 'gn'])                               // gn: RedIRIS SIR abbreviated form
       const sn = getFirstAttribute(attrs, ['sn', 'urn:oid:2.5.4.4'])
