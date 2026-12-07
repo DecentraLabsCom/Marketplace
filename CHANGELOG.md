@@ -50,6 +50,8 @@ browser behavior.
 
 ### Authentication
 
+- Allowed institutional SSO when the identity provider omits email attributes;
+  the account navbar shows the user's affiliation role in the email line.
 - Added **Add passkey** to the account details popover so institutional users
   can register an additional device passkey after initial onboarding. The
   registration guidance explains Windows Hello PIN and biometric handling.

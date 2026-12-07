@@ -4,6 +4,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faSignOutAlt } from '@fortawesome/free-solid-svg-icons'
 import { useUser } from '@/context/UserContext'
 import devLog from '@/utils/dev/logger'
+import { getRoleDisplayName } from '@/utils/auth/roleValidation'
 
 function formatAddress(address) {
   if (!address) return "Not connected";
@@ -37,7 +38,14 @@ export default function Account() {
     openPasskeyRegistration
   )
   const institutionName = user?.institutionName || user?.affiliation || user?.name
-  const accountEmail = user?.email || user?.id || formatAddress(address)
+  const accountEmail = typeof user?.email === 'string' ? user.email.trim() : ''
+  const accountRole = [user?.scopedRole, user?.role]
+    .find((role) => typeof role === 'string' && role.trim())
+  const accountSubtitle = accountEmail || (
+    isSSO && accountRole
+      ? getRoleDisplayName(accountRole.trim())
+      : user?.id || formatAddress(address)
+  )
 
   const clearHoverTimer = () => {
     if (hoverTimerRef.current !== null) {
@@ -152,7 +160,7 @@ export default function Account() {
               }}
             >
               <span className="text-sm text-hover-dark">{institutionName}</span>
-              <span className="text-sm text-text-secondary">{accountEmail}</span>
+              <span className="text-sm text-text-secondary">{accountSubtitle}</span>
             </button>
             <div
               id="account-passkey-action"
@@ -187,7 +195,7 @@ export default function Account() {
         ) : (
           <div className="pointer-events-none flex flex-col items-center">
             <div className="text-sm text-hover-dark">{institutionName}</div>
-            <div className="text-sm text-text-secondary">{accountEmail}</div>
+            <div className="text-sm text-text-secondary">{accountSubtitle}</div>
           </div>
         )
       )}
