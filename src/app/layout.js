@@ -66,12 +66,12 @@ export default function RootLayout({ children }) {
     <html lang="en">
       <head>
         <link rel="preconnect" href="https://ethereum-sepolia-rpc.publicnode.com" crossOrigin="anonymous" />
+      </head>
+      <body className="flex flex-col min-h-screen bg-[#262B2D]">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: siteStructuredData }}
         />
-      </head>
-      <body className="flex flex-col min-h-screen bg-[#262B2D]">
         <FontAwesomeConfig />
         {children}
       </body>
