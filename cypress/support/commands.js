@@ -284,6 +284,25 @@ Cypress.Commands.add("visitLabDetail", (id = "1") => {
 });
 
 /**
+ * Mock the institutional registry lookup for authenticated SSO E2E flows.
+ * This keeps dashboard tests independent of the configured contract network.
+ */
+Cypress.Commands.add("mockInstitutionResolution", () => {
+  cy.intercept("GET", "/api/contract/institution/resolve*", (req) => {
+    req.reply({
+      statusCode: 200,
+      body: {
+        domain: req.query?.domain || "institution.edu",
+        wallet: "0x1234567890123456789012345678901234567890",
+        registered: true,
+        backendUrl: null,
+        hasBackend: false,
+      },
+    });
+  }).as("resolveInstitution");
+});
+
+/**
  * Mock institutional booking endpoints used by SSO dashboard flows.
  * This avoids hitting guarded API routes that require a real signed cookie.
  *
