@@ -3,6 +3,13 @@ import {
   toPublicMarketSnapshot,
 } from '@/server/market/getMarketLabsSnapshot'
 import { getMarketCatalogueSnapshot } from '@/server/market/getMarketCatalogueSnapshot'
+import { DEFAULT_SITE_METADATA, createPageMetadata } from '@/constants/seoMetadata'
+
+export const metadata = createPageMetadata({
+  title: DEFAULT_SITE_METADATA.title,
+  description: DEFAULT_SITE_METADATA.description,
+  path: '/',
+})
 
 const Market = dynamic(() => import('@/components/home/Market'), {
   loading: () => (
@@ -28,8 +35,8 @@ export default async function HomePage() {
       <div className="relative bg-cover bg-center text-white pt-8 pb-4 text-center">
         <div className="absolute inset-0"></div>
         <div className="relative z-10">
-          <h1 className="text-3xl font-bold mb-2">Explore Online Labs</h1>
-          <p className="text-base">Discover and access laboratories from anywhere in the world.</p>
+          <h1 className="text-3xl font-bold mb-2">Discover remote STEM laboratories</h1>
+          <p className="text-base">University and vocational students and instructors can explore remote labs and engineering simulations, then reserve practical sessions through their institution.</p>
           <div className="mt-4 border-t-4 border-brand w-80 mx-auto" />
         </div>
       </div>

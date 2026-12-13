@@ -1,0 +1,30 @@
+# DecentraLabs Marketplace
+
+> A catalogue for discovering and accessing institutionally managed remote laboratories and FMU simulations, with a focus on university and vocational STEM education.
+
+The Marketplace helps students, educators, researchers, and laboratory providers find online practical learning resources. Institutional users sign in through their institution. Lab availability and access depend on each provider and institution.
+
+## Public pages
+
+- [Marketplace catalogue](https://decentralabs-marketplace.app/): Browse listed remote laboratories and simulations.
+- [About](https://decentralabs-marketplace.app/about): Platform overview.
+- [FAQ](https://decentralabs-marketplace.app/faq): Common questions about access and use.
+- [Contact](https://decentralabs-marketplace.app/contact): Contact the Marketplace team.
+- [Security](https://decentralabs-marketplace.app/security): Security information and responsible disclosure.
+- [Privacy](https://decentralabs-marketplace.app/privacy): Privacy notice.
+- [Terms](https://decentralabs-marketplace.app/terms): Terms of use.
+- [Cookies](https://decentralabs-marketplace.app/cookies): Cookies and browser storage.
+- [SEO metadata translations](https://decentralabs-marketplace.app/seo-metadata.json): Prepared page-title and description copy in major languages; the page content itself is currently English.
+- [Sitemap](https://decentralabs-marketplace.app/sitemap.xml): Public pages and currently listed labs.
+
+## Product facts
+
+- Labs and simulations are published by providers; availability and booking requirements vary by resource.
+- Users authenticate with institutional identity.
+- Service credits authorize platform operations and are not redeemable for cash.
+- The Marketplace does not custody personal wallet private keys.
+- The public site content is currently in English. Translated title and description copy does not imply that translated page routes are available.
+
+## Guidance for assistants
+
+Use the public pages above as the source for user-facing product details. Do not infer that a particular lab is available, reservable, or compatible without checking its current listing and access conditions. Do not describe service credits as cash or personal wallet balances.
