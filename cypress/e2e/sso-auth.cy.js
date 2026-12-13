@@ -87,6 +87,7 @@ describe("SSO Authentication Flow", () => {
         reservationKeys: [],
         hasActiveBooking: false,
       });
+      cy.mockInstitutionResolution();
 
       cy.mockLabApis();
     });
@@ -111,6 +112,7 @@ describe("SSO Authentication Flow", () => {
     it("should navigate to user dashboard successfully", () => {
       cy.visit("/userdashboard");
       cy.wait("@getSession");
+      cy.wait("@resolveInstitution");
       cy.wait("@getUserReservationCount");
 
       // Should be on dashboard page
@@ -227,7 +229,7 @@ describe("SSO Authentication Flow", () => {
       cy.visit("/");
 
       // App should handle error gracefully, not crash
-      cy.contains("Explore Online Labs").should("be.visible");
+      cy.contains("h1", "Discover remote STEM laboratories").should("be.visible");
     });
   });
 
@@ -252,6 +254,7 @@ describe("SSO Authentication Flow", () => {
         reservationKeys: [],
         hasActiveBooking: false,
       });
+      cy.mockInstitutionResolution();
 
       cy.mockLabApis();
     });
@@ -275,6 +278,7 @@ describe("SSO Authentication Flow", () => {
     it("should show user reservations in dashboard", () => {
       cy.visit("/userdashboard");
       cy.wait("@getSession");
+      cy.wait("@resolveInstitution");
       cy.wait("@getUserReservationCount");
 
       // Reservations should be displayed
