@@ -19,6 +19,11 @@ export const metadata = {
     title: DEFAULT_SITE_METADATA.title,
     applicationName: SITE_NAME,
     description: DEFAULT_SITE_METADATA.description,
+    verification: {
+      other: {
+        'naver-site-verification': '14a4f7118174fabdb58ce5d0c4c1dc4c55dbdf3e',
+      },
+    },
     keywords: [
       'remote laboratories',
       'university STEM labs',
