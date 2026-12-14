@@ -45,7 +45,7 @@ jobs:
         run: npm run test:integration:blob
 
       - name: Audit authenticated routes with Lighthouse
-        uses: treosh/lighthouse-ci-action@v12
+        uses: treosh/lighthouse-ci-action@v13
         with:
           urls: |
             ${{ vars.MARKETPLACE_INTEGRATION_URL }}/userdashboard
