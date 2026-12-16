@@ -3,7 +3,6 @@ import { useEffect, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faSignOutAlt } from '@fortawesome/free-solid-svg-icons'
 import { useUser } from '@/context/UserContext'
-import devLog from '@/utils/dev/logger'
 import { getRoleDisplayName } from '@/utils/auth/roleValidation'
 
 function formatAddress(address) {
@@ -18,6 +17,7 @@ function formatAddress(address) {
 export default function Account() {
   const {
     isLoggedIn,
+    isLoggingOut,
     isSSO,
     address,
     user,
@@ -26,6 +26,7 @@ export default function Account() {
     openPasskeyRegistration,
     logoutSSO,
   } = useUser();
+  const [logoutFailed, setLogoutFailed] = useState(false)
   const [accountActionsOpen, setAccountActionsOpen] = useState(false)
   const accountDetailsRef = useRef(null)
   const accountTriggerRef = useRef(null)
@@ -109,13 +110,11 @@ export default function Account() {
   }, [])
 
   const handleLogout = async () => {
+    setLogoutFailed(false)
     try {
-      await logoutSSO();
-    } catch (error) {
-      devLog.log('Error during logout:', error);
-      setTimeout(() => {
-        window.location.href = "/";
-      }, 500);
+      setLogoutFailed(await logoutSSO() === false)
+    } catch {
+      setLogoutFailed(true)
     }
   }
 
@@ -199,8 +198,15 @@ export default function Account() {
           </div>
         )
       )}
+      {logoutFailed && (
+        <span role="alert" className="max-w-56 text-sm text-red-600">
+          Could not confirm sign-out. Please try again.
+        </span>
+      )}
       <button
         type="button"
+        data-sso-logout
+        disabled={isLoggingOut}
         onClick={handleLogout}
         aria-label="Logout"
         title="Logout"

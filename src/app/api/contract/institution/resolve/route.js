@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
+import { readWithRpcRecovery } from '@/server/contract/readWithRpcRecovery'
 import { getContractInstance } from '../../utils/contractInstance';
-import devLog from '@/utils/dev/logger';
+import { resolveInstitutionalBackendUrl } from '@/utils/onboarding/institutionalBackend'
 import { publicErrorResponse } from '@/utils/security/publicError'
 import { normalizeInstitutionDomain } from '@/utils/auth/institutionDomain'
 
@@ -37,48 +38,21 @@ export async function GET(request) {
     const contract = await getContractInstance();
 
     // InstitutionalOrgRegistryFacet.resolveSchacHomeOrganization(string)
-    const wallet = await contract.resolveSchacHomeOrganization(normalized);
-    let backendUrl = null;
-    try {
-      if (typeof contract.getSchacHomeOrganizationBackend === 'function') {
-        const rawBackend = await contract.getSchacHomeOrganizationBackend(normalized);
-        if (rawBackend && typeof rawBackend === 'string') {
-          let cleaned = rawBackend.trim();
-          while (cleaned.endsWith('/')) {
-            cleaned = cleaned.slice(0, -1);
-          }
-          if (cleaned.endsWith('/auth')) {
-            cleaned = cleaned.slice(0, -5);
-          }
-          backendUrl = cleaned || null;
-        }
-      }
-    } catch (err) {
-      devLog.warn('[API] institution/resolve: backend lookup failed', err);
-    }
-
-    devLog.log(
-      '[API] institution/resolve:',
-      domain,
-      'normalized:',
-      normalized,
-      'wallet:',
-      wallet,
-    );
-
+    const wallet = await readWithRpcRecovery(contract, current => current.resolveSchacHomeOrganization(normalized))
     if (!wallet || wallet === '0x0000000000000000000000000000000000000000') {
       return NextResponse.json(
         {
           domain: normalized,
           wallet: null,
           registered: false,
-          backendUrl,
-          hasBackend: Boolean(backendUrl),
+          backendUrl: null,
+          hasBackend: false,
         },
         { status: 200 },
       );
     }
 
+    const backendUrl = await resolveInstitutionalBackendUrl(normalized)
     return NextResponse.json(
       {
         domain: normalized,
@@ -89,12 +63,12 @@ export async function GET(request) {
       },
       { status: 200 },
     );
-  } catch (error) {
+  } catch {
     return publicErrorResponse({
-      status: 500,
-      code: 'INSTITUTION_RESOLVE_FAILED',
+      status: 503,
+      code: 'INSTITUTION_REGISTRY_UNAVAILABLE',
       message: 'The institution could not be resolved.',
-      error,
+      error: new Error('Institution registry unavailable'),
       context: 'institution-resolve',
     });
   }

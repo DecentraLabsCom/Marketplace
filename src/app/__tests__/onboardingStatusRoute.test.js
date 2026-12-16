@@ -158,12 +158,21 @@ describe('GET /api/onboarding/status/[sessionId]', () => {
     expect(mockCreateOnboardingBackendHeaders).toHaveBeenCalledWith(context)
     expect(mockInstitutionalBackendFetch).toHaveBeenCalledWith(
       'https://backend.example.edu/onboarding/webauthn/status/session%2Fwith%20space%3Fattempt%3D1',
-      { headers: backendHeaders, cache: 'no-store' },
+      { headers: { ...backendHeaders, 'X-Correlation-ID': expect.stringMatching(/^[a-f0-9-]{36}$/) }, cache: 'no-store' },
     )
   })
 
-  test('falls back to a pending marketplace result when the backend returns a non-OK response', async () => {
+  test('reports an upstream outage instead of a successful pending status', async () => {
     mockInstitutionalBackendFetch.mockResolvedValue(new Response('backend unavailable', { status: 503 }))
+    const response = await callRoute('session-1')
+    expect(response.status).toBe(502)
+    expect(mockPublicErrorResponse).toHaveBeenCalledWith(expect.objectContaining({
+      upstreamStatus: 503, correlationId: expect.any(String),
+    }))
+  })
+
+  test('allows a new session to propagate while the backend still returns 404', async () => {
+    mockInstitutionalBackendFetch.mockResolvedValue(new Response('not ready', { status: 404 }))
 
     const response = await callRoute('session-1')
 
@@ -223,7 +232,7 @@ describe('GET /api/onboarding/status/[sessionId]', () => {
     const response = await callRoute('session-1')
     const body = await response.json()
 
-    expect(response.status).toBe(500)
+    expect(response.status).toBe(502)
     expect(body).toEqual({
       error: 'The onboarding status could not be checked.',
       code: 'ONBOARDING_STATUS_FAILED',
@@ -231,7 +240,7 @@ describe('GET /api/onboarding/status/[sessionId]', () => {
     expect(JSON.stringify(body)).not.toContain('backend token')
     expect(mockDevLogError).toHaveBeenCalled()
     expect(mockPublicErrorResponse).toHaveBeenCalledWith(expect.objectContaining({
-      status: 500,
+      status: 502,
       code: 'ONBOARDING_STATUS_FAILED',
       error: backendError,
     }))

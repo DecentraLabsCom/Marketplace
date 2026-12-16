@@ -48,7 +48,7 @@ export function useInstitutionResolve(institutionDomain, options = {}) {
       return data;
     },
     enabled: Boolean(institutionDomain) && options.enabled !== false,
-    staleTime: 60 * 60 * 1000, // 1 hour - institution registration rarely changes
+    staleTime: 60_000, // Match the server's institutional endpoint cache.
     cacheTime: 24 * 60 * 60 * 1000, // 24 hours - keep in cache even if unmounted
     retry: 2, // Retry failed RPC calls twice
     retryDelay: (attemptIndex) => Math.min(1000 * 2 ** attemptIndex, 5000), // Exponential backoff

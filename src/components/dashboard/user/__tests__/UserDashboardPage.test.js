@@ -181,6 +181,17 @@ describe('UserDashboard - Unit Tests', () => {
     });
 
     describe('Error Handling', () => {
+        test('offers to retry institution resolution before loading bookings', async () => {
+            const retryInstitution = jest.fn()
+            mockUserData = { ...mockUser, isSSO: true, institutionRegistrationStatus: 'error', retryInstitution }
+            render(<UserDashboard />)
+            expect(mockUseUserBookingsDashboard).toHaveBeenCalledWith(expect.objectContaining({
+                queryOptions: expect.objectContaining({ enabled: false }),
+            }))
+            await userEvent.click(screen.getByRole('button', { name: /retry institution/i }))
+            expect(retryInstitution).toHaveBeenCalled()
+        })
+
         test('displays error screen when query fails', async () => {
             mockBookingsData = {
                 data: null,

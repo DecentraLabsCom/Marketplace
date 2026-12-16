@@ -24,6 +24,7 @@ import { readLabCreatorPucHash, ZERO_BYTES32 } from '@/utils/blockchain/labCreat
 import { getPucHashFromSession } from './puc';
 import { getAffiliationRole } from './roleValidation';
 import devLog from '@/utils/dev/logger';
+import { institutionalFailure } from '@/utils/api/institutionalFailure'
 import { publicErrorResponse } from '@/utils/security/publicError';
 
 // ===== Custom Error Classes =====
@@ -412,6 +413,13 @@ export function extractLabIdFromPath(filePath) {
  * @returns {NextResponse} JSON error response
  */
 export function handleGuardError(error, request = null) {
+  const failure = institutionalFailure(error)
+  if (failure.status) {
+    return publicErrorResponse({
+      ...failure, error, context: 'institutional-service',
+      message: 'The institutional service is temporarily unavailable.',
+    })
+  }
   if (error instanceof HttpError) {
     return publicErrorResponse({
       status: error.status,

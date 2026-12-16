@@ -78,6 +78,13 @@ export function useUserCacheUpdates() {
     queryClient.removeQueries({ queryKey: userQueryKeys.all() })
     queryClient.removeQueries({ queryKey: ['reservations'] })
     queryClient.removeQueries({ queryKey: ['bookings'] })
+    queryClient.removeQueries({ queryKey: ['billing'] })
+    queryClient.removeQueries({ queryKey: ['contract', 'institutionalSpendingStats'] })
+    try {
+      sessionStorage.removeItem('onboarding_session')
+    } catch {
+      // Storage may be disabled.
+    }
     clearPersistedQueryCache()
     
     devLog.log('🧹 SSO session cleared from cache')

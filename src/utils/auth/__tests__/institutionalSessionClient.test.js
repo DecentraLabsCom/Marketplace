@@ -36,6 +36,7 @@ describe('institutional session client', () => {
       backendUrl: 'https://backend.example/',
       institutionId: 'uned.es',
       samlAssertion: 'fresh-saml-assertion',
+      correlationId: 'ref',
       stableUserIdMode: 'principal',
       puc: 'user@uned.es',
     })
@@ -48,6 +49,7 @@ describe('institutional session client', () => {
       claims: expect.objectContaining({ puc: 'user@uned.es' }),
     }))
     const request = institutionalBackendFetch.mock.calls[0]
+    expect(request[1].headers['X-Correlation-ID']).toBe('ref')
     expect(request[0]).toBe('https://backend.example/auth/saml/session')
     expect(JSON.parse(request[1].body)).toEqual({
       samlAssertion: 'fresh-saml-assertion',

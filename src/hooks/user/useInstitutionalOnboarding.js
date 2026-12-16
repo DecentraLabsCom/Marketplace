@@ -11,7 +11,6 @@ import { useState, useCallback, useRef, useEffect } from 'react'
 import { useUser } from '@/context/UserContext'
 import devLog from '@/utils/dev/logger'
 import {
-  hasBrowserCredentialMarkerVerified,
   markBrowserCredentialVerified,
 } from '@/utils/onboarding/browserCredentialMarker'
 import { emitPopupBlockedEvent, createPopupBlockedError } from '@/utils/browser/popupBlockerGuidance'
@@ -43,6 +42,14 @@ const isSessionWarmupError = (status, message) => {
     normalized.includes('sso session required') ||
     normalized.includes('institutional onboarding')
   )
+}
+
+function clearStoredCeremony() {
+  try {
+    sessionStorage.removeItem('onboarding_session')
+  } catch {
+    // Browsers may deny access to storage. The active ceremony also lives in memory.
+  }
 }
 
 const ONBOARDING_POPUP_MESSAGE_TYPE = 'institutional-onboarding'
@@ -78,18 +85,20 @@ export function useInstitutionalOnboarding({
   pollInterval = 2000,
   pollTimeout = 120000,
 } = {}) {
-  const { isSSO, user, institutionBackendUrl, institutionDomain } = useUser()
+  const { isSSO, isLoggingOut, user, institutionBackendUrl, institutionDomain,
+    institutionRegistrationStatus, checkInstitutionalKeyStatus } = useUser()
   
   const [state, setState] = useState(OnboardingState.IDLE)
   const [error, setError] = useState(null)
+  const [supportReference, setSupportReference] = useState(null)
   const [sessionData, setSessionData] = useState(null)
   const [isOnboarded, setIsOnboarded] = useState(null) // null = unknown
   // keyStatus reflects IB + local-browser presence for passkeys
   // { hasCredential: boolean, hasPlatformCredential: boolean|null }
   const [keyStatus, setKeyStatus] = useState(null)
   
+  const optionsControllerRef = useRef(null)
   const pollControllerRef = useRef(null)
-  const pollStartTimeRef = useRef(null)
   const awaitCompletionRef = useRef(null)
   const sessionDataRef = useRef(null)
 
@@ -111,14 +120,13 @@ export function useInstitutionalOnboarding({
    * Check if user needs onboarding.
    * Uses the authenticated same-origin Marketplace proxy.
    */
-  const checkOnboardingStatus = useCallback(async () => {
-    if (!isSSO || !user) {
+  const checkOnboardingStatus = useCallback(async (refresh = true) => {
+    if (!isSSO || !user || isLoggingOut) {
       setState(OnboardingState.NOT_NEEDED)
       return { needed: false, reason: 'Not SSO user' }
     }
 
-    // Check if we have the backend URL from smart contract resolution
-    if (!institutionBackendUrl) {
+    if (!institutionBackendUrl && institutionRegistrationStatus !== 'error') {
       setState(OnboardingState.NO_BACKEND)
       setIsOnboarded(false)
       return { needed: false, reason: 'No backend configured', noBackend: true }
@@ -126,97 +134,21 @@ export function useInstitutionalOnboarding({
 
     setState(OnboardingState.CHECKING)
     setError(null)
-
-    const markStatusUnavailable = () => {
+    const result = institutionBackendUrl ? await checkInstitutionalKeyStatus(refresh === true) : { status: 'unavailable' }
+    if (!result) return { needed: false, reason: 'Session changed' }
+    setSupportReference(result.correlationId || null)
+    if (result.status === 'unavailable') {
       setState(OnboardingState.STATUS_UNAVAILABLE)
-      setError(null)
       setKeyStatus(null)
       setIsOnboarded(null)
-      return {
-        needed: false,
-        unavailable: true,
-        reason: 'Status temporarily unavailable',
-        transient: true,
-      }
+      return { needed: false, unavailable: true, reason: 'Status temporarily unavailable', transient: true }
     }
-
-    try {
-      const statusResponse = await fetch('/api/onboarding/webauthn/key-status', {
-        method: 'GET',
-        credentials: 'include',
-      })
-
-      if (!statusResponse.ok) {
-        const err = await statusResponse.json().catch(() => ({}))
-        const message = err.error || `Status fetch failed: ${statusResponse.status}`
-
-        if (isSessionWarmupError(statusResponse.status, message)) {
-          devLog.warn('[useInstitutionalOnboarding] SSO session is not ready for a status check')
-        } else {
-          devLog.warn('[useInstitutionalOnboarding] Status check unavailable:', statusResponse.status)
-        }
-
-        // A failed lookup cannot confirm that the credential is missing.
-        return markStatusUnavailable()
-      }
-
-      const statusData = await statusResponse.json()
-      const stableUserId = statusData.stableUserId
-      const markerPayload = {
-        stableUserId,
-        institutionId: statusData.institutionId || institutionDomain || null,
-      }
-
-      if (!stableUserId) {
-        devLog.warn('[useInstitutionalOnboarding] Status response did not include a stable user ID')
-        return markStatusUnavailable()
-      }
-
-      if (typeof statusData.hasCredential !== 'boolean') {
-        devLog.warn('[useInstitutionalOnboarding] Status response did not confirm credential presence')
-        return markStatusUnavailable()
-      }
-
-      // Build initial keyStatus from IB response
-      const resolvedKeyStatus = {
-        hasCredential: statusData.hasCredential,
-        // IB may optionally report platform credential presence
-        hasPlatformCredential: typeof statusData.hasPlatformCredential === 'boolean' ? statusData.hasPlatformCredential : null,
-      }
-
-      if (!resolvedKeyStatus.hasCredential) {
-        setKeyStatus(resolvedKeyStatus)
-        setState(OnboardingState.REQUIRED)
-        setIsOnboarded(false)
-        return { needed: true, backendUrl: institutionBackendUrl }
-      }
-
-      // If IB reports the user has a credential, rely on browser marker
-      // to decide whether this browser has already acknowledged/used it.
-      const hasMarker = hasBrowserCredentialMarkerVerified(markerPayload)
-      const shouldShowAdvisory = !hasMarker
-
-      // New browser for this user/institution: force advisory until acknowledged here.
-      if (shouldShowAdvisory) {
-        resolvedKeyStatus.hasPlatformCredential = false
-        setKeyStatus(resolvedKeyStatus)
-        setState(OnboardingState.NOT_NEEDED)
-        setIsOnboarded(true)
-        return { needed: false, isOnboarded: true }
-      }
-
-      resolvedKeyStatus.hasPlatformCredential = true
-      setKeyStatus(resolvedKeyStatus)
-      markBrowserCredentialSeen(markerPayload)
-      setState(OnboardingState.NOT_NEEDED)
-      setIsOnboarded(true)
-      return { needed: false, isOnboarded: true }
-
-    } catch (err) {
-      devLog.error('[useInstitutionalOnboarding] Check failed:', err)
-      return markStatusUnavailable()
-    }
-  }, [isSSO, user, institutionBackendUrl, institutionDomain, markBrowserCredentialSeen])
+    const needed = result.status === 'required'
+    setKeyStatus({ hasCredential: !needed, hasPlatformCredential: needed ? null : result.status === 'completed' })
+    setState(needed ? OnboardingState.REQUIRED : OnboardingState.NOT_NEEDED)
+    setIsOnboarded(!needed)
+    return needed ? { needed, backendUrl: institutionBackendUrl } : { needed, isOnboarded: true }
+  }, [isSSO, user, isLoggingOut, institutionBackendUrl, institutionRegistrationStatus, checkInstitutionalKeyStatus])
 
   /**
    * Start onboarding through the same-origin Marketplace proxy. Only the
@@ -237,17 +169,25 @@ export function useInstitutionalOnboarding({
       return null
     }
 
+    optionsControllerRef.current?.abort()
+    const controller = new AbortController()
+    optionsControllerRef.current = controller
     setState(OnboardingState.INITIATING)
+    setSupportReference(null)
     setError(null)
 
     try {
       const ibResponse = await fetch('/api/onboarding/webauthn/options', {
         method: 'POST',
         credentials: 'include',
+        signal: controller.signal,
       })
+      if (controller.signal.aborted) return null
 
       if (!ibResponse.ok) {
         const sessionError = await ibResponse.json().catch(() => ({}))
+        if (controller.signal.aborted) return null
+        setSupportReference(ibResponse.headers?.get('X-Correlation-ID') || null)
         const message = sessionError.error || `Onboarding preparation failed: ${ibResponse.status}`
 
         if (isSessionWarmupError(ibResponse.status, message)) {
@@ -261,6 +201,7 @@ export function useInstitutionalOnboarding({
       }
 
       const ibData = await ibResponse.json()
+      if (controller.signal.aborted) return null
 
       if (!ibData.sessionId) {
         throw new Error('Missing sessionId in IB response')
@@ -288,10 +229,10 @@ export function useInstitutionalOnboarding({
       })
 
       setState(OnboardingState.REDIRECTING)
-      devLog.log('[useInstitutionalOnboarding] IB session created:', ibData.sessionId)
       return resultData
 
     } catch (err) {
+      if (controller.signal.aborted) return null
       devLog.error('[useInstitutionalOnboarding] Initiate failed:', err)
       setError(err.message)
       setState(OnboardingState.FAILED)
@@ -314,6 +255,7 @@ export function useInstitutionalOnboarding({
 
     // Store session data for when we return
     if (sessionForTracking) {
+      sessionDataRef.current = sessionForTracking
       try {
         sessionStorage.setItem('onboarding_session', JSON.stringify(sessionForTracking))
       } catch {
@@ -369,31 +311,34 @@ export function useInstitutionalOnboarding({
     }
 
     setState(OnboardingState.POLLING)
-    pollStartTimeRef.current = Date.now()
-    pollControllerRef.current = new AbortController()
+    pollControllerRef.current?.abort()
+    const started = Date.now()
+    const controller = new AbortController()
+    pollControllerRef.current = controller
 
     const poll = async () => {
-      while (Date.now() - pollStartTimeRef.current < pollTimeout) {
-        if (pollControllerRef.current?.signal.aborted) {
+      while (Date.now() - started < pollTimeout) {
+        if (controller.signal.aborted) {
           return null
         }
 
         try {
-          const statusUrl = new URL(`/api/onboarding/status/${session.sessionId}`, window.location.origin)
+          const statusUrl = new URL(`/api/onboarding/status/${encodeURIComponent(session.sessionId)}`, window.location.origin)
           const ibResponse = await fetch(statusUrl.toString(), {
             credentials: 'include',
-            signal: pollControllerRef.current?.signal,
+            signal: controller.signal,
           })
 
           if (ibResponse.ok) {
             const ibData = await ibResponse.json()
+            if (controller.signal.aborted) return null
 
             if (ibData.status === 'SUCCESS' || ibData.status === 'COMPLETED') {
               markBrowserCredentialSeen(session)
               setState(OnboardingState.COMPLETED)
               setIsOnboarded(true)
               setSessionData(null)
-              sessionStorage.removeItem('onboarding_session')
+              clearStoredCeremony()
               return { success: true, ...ibData }
             }
 
@@ -404,8 +349,10 @@ export function useInstitutionalOnboarding({
             }
           }
 
-          // Still pending, wait and retry
-          await new Promise(resolve => setTimeout(resolve, pollInterval))
+          // Respect the circuit cooldown without extending the ceremony deadline.
+          const retryAfter = Number(ibResponse.headers?.get('Retry-After'))
+          const delay = retryAfter > 0 ? Math.max(pollInterval, retryAfter * 1000) : pollInterval
+          await new Promise(resolve => setTimeout(resolve, Math.min(delay, pollTimeout - (Date.now() - started))))
 
         } catch (err) {
           if (err.name === 'AbortError') {
@@ -416,6 +363,7 @@ export function useInstitutionalOnboarding({
         }
       }
 
+      if (controller.signal.aborted) return null
       // Timeout
       setState(OnboardingState.FAILED)
       setError('Onboarding timeout - please try again')
@@ -456,10 +404,15 @@ export function useInstitutionalOnboarding({
    */
   const reset = useCallback(() => {
     cancelPolling()
+    optionsControllerRef.current?.abort()
+    sessionDataRef.current = null
+    setSupportReference(null)
     setState(OnboardingState.IDLE)
+    setKeyStatus(null)
+    setIsOnboarded(null)
     setError(null)
     setSessionData(null)
-    sessionStorage.removeItem('onboarding_session')
+    clearStoredCeremony()
   }, [cancelPolling])
 
   /**
@@ -502,23 +455,27 @@ export function useInstitutionalOnboarding({
     return { redirecting: true, ceremonyUrl: initResult.ceremonyUrl }
   }, [checkOnboardingStatus, initiateOnboarding, redirectToCeremony, error])
 
-  // Check for returning from ceremony on mount
+  // The SSO id is the stable principal (including targeted ID when configured).
+  // A tab can be reused by a different account at the same institution.
+  const ownerId = typeof user?.id === 'string' ? user.id.trim().toLowerCase() : null
   useEffect(() => {
-    const storedSession = sessionStorage.getItem('onboarding_session')
-    
-    if (storedSession && autoPoll) {
-      try {
-        const session = JSON.parse(storedSession)
-        setSessionData(session)
-        setState(OnboardingState.AWAITING_COMPLETION)
-        
-        // Prefer SSE for real-time updates; fallback to polling
-        awaitCompletion(session)
-      } catch {
-        sessionStorage.removeItem('onboarding_session')
+    if (!autoPoll || !institutionBackendUrl || !ownerId || !isSSO || isLoggingOut) return
+    try {
+      const session = JSON.parse(sessionStorage.getItem('onboarding_session'))
+      if (!session) return
+      if (!session.sessionId || session.backendUrl !== institutionBackendUrl ||
+          session.institutionId !== institutionDomain || session.stableUserId !== ownerId) {
+        clearStoredCeremony()
+        return
       }
+      setSessionData(session)
+      setState(OnboardingState.AWAITING_COMPLETION)
+      awaitCompletionRef.current?.(session)
+    } catch {
+      clearStoredCeremony()
     }
-  }, [autoPoll]) // Removed awaitCompletion from dependencies to prevent infinite loop
+    return cancelPolling
+  }, [autoPoll, institutionBackendUrl, institutionDomain, ownerId, isSSO, isLoggingOut, cancelPolling])
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined
@@ -533,19 +490,13 @@ export function useInstitutionalOnboarding({
     }
 
     const handlePopupMessage = (event) => {
-      if (expectedOrigin && event.origin !== expectedOrigin) return
+      if (!expectedOrigin || event.origin !== expectedOrigin) return
 
       const payload = event?.data
       if (!payload || payload.type !== ONBOARDING_POPUP_MESSAGE_TYPE) return
 
       const activeSession = sessionDataRef.current
-      if (
-        payload.sessionId &&
-        activeSession?.sessionId &&
-        payload.sessionId !== activeSession.sessionId
-      ) {
-        return
-      }
+      if (!activeSession?.sessionId || payload.sessionId !== activeSession.sessionId) return
 
       const status = String(payload.status || '').toUpperCase()
       if (status === 'SUCCESS' || status === 'COMPLETED') {
@@ -557,7 +508,7 @@ export function useInstitutionalOnboarding({
         setError(null)
         setIsOnboarded(true)
         setSessionData(null)
-        sessionStorage.removeItem('onboarding_session')
+        clearStoredCeremony()
         return
       }
 
@@ -577,7 +528,7 @@ export function useInstitutionalOnboarding({
   // Auto-check on mount if enabled
   useEffect(() => {
     if (autoCheck && isSSO && user && state === OnboardingState.IDLE) {
-      checkOnboardingStatus()
+      checkOnboardingStatus(false)
     }
   }, [autoCheck, isSSO, user, state, checkOnboardingStatus])
 
@@ -589,17 +540,19 @@ export function useInstitutionalOnboarding({
     }
   }, [autoCheck, state, institutionBackendUrl])
 
-  // Cleanup on unmount
+  // Cancel requests even if there was no stored ceremony on mount.
   useEffect(() => {
     return () => {
+      optionsControllerRef.current?.abort()
       cancelPolling()
     }
-  }, [cancelPolling])
+  }, [cancelPolling, institutionBackendUrl, ownerId])
 
   return {
     // State
     state,
     error,
+    supportReference,
     isOnboarded,
     sessionData,
     institutionBackendUrl,

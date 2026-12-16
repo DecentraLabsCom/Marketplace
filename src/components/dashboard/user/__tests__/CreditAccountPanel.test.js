@@ -11,6 +11,7 @@ const mockAccount = {
   expired: '0',
 };
 
+const mockLotsRefetch = jest.fn()
 const mockLots = [];
 const mockFundingOrders = [];
 const mockMovements = [];
@@ -36,7 +37,7 @@ jest.mock('@/hooks/billing/useBillingAccount', () => ({
     refetch: accountRefetch,
     dataUpdatedAt: accountUpdatedAt,
   }),
-  useCreditLots: () => ({ data: mockLots, isError: Boolean(lotsError), error: lotsError, refetch: jest.fn() }),
+  useCreditLots: () => ({ data: mockLots, isError: Boolean(lotsError), error: lotsError, refetch: mockLotsRefetch }),
   useFundingOrders: () => ({ data: mockFundingOrders, isError: Boolean(fundingOrdersError), error: fundingOrdersError, refetch: jest.fn() }),
   useCreditMovements: () => ({ data: mockMovements, isError: Boolean(movementsError), error: movementsError, refetch: jest.fn() }),
   useInstitutionalSpendingStats: () => ({
@@ -86,6 +87,16 @@ describe('CreditAccountPanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('No credit account exists');
     expect(screen.getByRole('button', { name: /retry/i })).toBeInTheDocument();
   });
+
+  test('retrying a failed summary never requests provider-only details for a consumer', () => {
+    mockLotsRefetch.mockClear()
+    accountData = null
+    accountError = { status: 503, correlationId: 'request-ref' }
+    render(<CreditAccountPanel showProviderDetails={false} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('request-ref')
+    fireEvent.click(screen.getByRole('button', { name: /retry/i }))
+    expect(mockLotsRefetch).not.toHaveBeenCalled()
+  })
 
   test('shows an account load error and retry control without a technical timestamp', () => {
     accountData = { ...mockAccount };

@@ -182,6 +182,14 @@ describe('getMarketLabsSnapshot', () => {
     })])
   })
 
+  test('retries a transient RPC pagination failure once, without refetching providers', async () => {
+    contract.getLabsPaginated.mockRejectedValueOnce(new Error('no runners?!'))
+    const snapshot = await getMarketLabsSnapshot()
+    expect(snapshot.labs).toHaveLength(1)
+    expect(contract.getLabsPaginated).toHaveBeenCalledTimes(2)
+    expect(contract.getLabProvidersPaginated).toHaveBeenCalledTimes(1)
+  })
+
   test('reuses the persisted page snapshot instead of repeating the RPC fan-out', async () => {
     await getMarketLabsSnapshot()
     await getMarketLabsSnapshot()

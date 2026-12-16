@@ -152,6 +152,7 @@ describe("Account Component", () => {
       jest.runAllTimers();
     });
 
+    expect(screen.getByRole('alert')).toHaveTextContent(/could not confirm/i)
     expect(window.location.href).toBe(initialHref);
   });
 });

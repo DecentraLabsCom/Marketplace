@@ -45,6 +45,7 @@ jest.mock('@/server/contract/getAllLabProviders', () => ({
   getAllLabProviders: jest.fn(),
 }))
 
+import { clearBackendCache } from '@/utils/onboarding/institutionalBackend'
 import { getContractInstance } from '@/app/api/contract/utils/contractInstance'
 import {
   BadRequestError,
@@ -77,6 +78,7 @@ describe('special contract adapters', () => {
   const session = { id: 'session-1', entitlements: ['admin'] }
 
   beforeEach(() => {
+    clearBackendCache()
     contract = {
       getInstitutionalUserActiveReservationKey: jest.fn(),
       getInstitutionalUserReservationByIndex: jest.fn(),
@@ -261,7 +263,15 @@ describe('special contract adapters', () => {
     expect(contract.resolveSchacHomeOrganization).toHaveBeenCalledWith('uni.example')
   })
 
-  test('distinguishes unregistered institutions and tolerates backend lookup failure', async () => {
+  test('reports registry outages for registered institutions instead of caching a missing backend', async () => {
+    contract.resolveSchacHomeOrganization.mockResolvedValue(ADDRESS)
+    contract.getSchacHomeOrganizationBackend.mockRejectedValue(new Error('RPC private'))
+    const response = await resolveInstitution(request('/api/contract/institution/resolve?domain=uni.example'))
+    expect(response.status).toBe(503)
+    await expect(json(response)).resolves.toMatchObject({ code: 'INSTITUTION_REGISTRY_UNAVAILABLE' })
+  })
+
+  test('distinguishes unregistered institutions without requiring a backend', async () => {
     contract.resolveSchacHomeOrganization.mockResolvedValue('0x0000000000000000000000000000000000000000')
     contract.getSchacHomeOrganizationBackend.mockRejectedValue(new Error('backend lookup failed'))
 
@@ -292,8 +302,8 @@ describe('special contract adapters', () => {
     )
     const failedBody = await json(failed)
 
-    expect(failed.status).toBe(500)
-    expect(failedBody).toEqual(expect.objectContaining({ code: 'INSTITUTION_RESOLVE_FAILED' }))
+    expect(failed.status).toBe(503)
+    expect(failedBody).toEqual(expect.objectContaining({ code: 'INSTITUTION_REGISTRY_UNAVAILABLE' }))
     expect(failedBody.error).not.toContain('RPC internal detail')
   })
 
