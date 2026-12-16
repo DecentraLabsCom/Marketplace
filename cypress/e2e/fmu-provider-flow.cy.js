@@ -86,6 +86,7 @@ describe("FMU Provider - Create FMU resource", () => {
       body: {
         user: {
           nameID: "sim-provider@institution.edu",
+          eduPersonPrincipalName: "sim-provider@institution.edu",
           name: "Simulation Provider",
           email: "sim-provider@institution.edu",
           institutionName: "Simulation University",
@@ -93,6 +94,7 @@ describe("FMU Provider - Create FMU resource", () => {
           role: "faculty",
         },
         isSSO: true,
+        logoutNonce: "sim-provider-session",
       },
     }).as("getSession");
 
