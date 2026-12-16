@@ -57,14 +57,18 @@ export function publicErrorResponse({
   context = 'api',
   headers = {},
   fields = {},
+  correlationId = createCorrelationId(),
+  institutionId,
+  upstreamStatus,
 } = {}) {
-  const correlationId = createCorrelationId()
 
   if (error) {
     const cause = sanitizeErrorCauseForLog(error)
     const logData = {
       correlationId,
       context,
+      ...(typeof institutionId === 'string' && /^[a-z0-9.-]{1,253}$/i.test(institutionId) ? { institutionId } : {}),
+      ...(Number.isInteger(upstreamStatus) ? { upstreamStatus } : {}),
       error: sanitizeErrorForLog(error),
       ...(cause ? { cause } : {}),
     }

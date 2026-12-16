@@ -768,6 +768,24 @@ describe("SSO Utilities", () => {
       });
     });
 
+    test("marks metadata outages as service failures", async () => {
+      global.fetch.mockResolvedValueOnce({ ok: false, status: 503 })
+      await expect(parseSAMLResponse("data")).rejects.toMatchObject({ code: "SAML_METADATA_UNAVAILABLE" })
+    })
+
+    test("diagnoses the custom institutionId without using it to choose a backend", async () => {
+      const log = jest.spyOn(console, "info").mockImplementation(() => {})
+      try {
+        process.env.SAML_DIAGNOSTICS_DOMAINS = "mail.pucv.cl"
+        mockSamlAttributes({ schacHomeOrganization: "pucv.cl", institutionId: "other.example" })
+        const result = await parseSAMLResponse("data", "request-ref")
+        expect(result.affiliation).toBe("pucv.cl")
+        expect(log).toHaveBeenCalledWith("[SAML] Institution diagnostics", expect.objectContaining({
+          correlationId: "request-ref", assertedInstitutionId: "other.example", institutionId: "pucv.cl",
+        }))
+      } finally { log.mockRestore() }
+    })
+
     test("logs only the institutional diagnostic for the configured mail domains", async () => {
       const log = jest.spyOn(console, "info").mockImplementation(() => {});
       const attributes = {

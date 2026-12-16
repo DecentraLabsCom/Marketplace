@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { isSamlNavigation, samlAccessFailure } from '@/utils/auth/samlAccessFailure'
 import { cookies } from 'next/headers'
 import { NextResponse } from 'next/server'
 import { requireAuth, handleGuardError } from '@/utils/auth/guards'
@@ -16,6 +18,12 @@ export async function GET(request) {
     await reconcileFmuContextsForSession(response, cookieStore, session)
     return response
   } catch (error) {
+    if (isSamlNavigation(request)) {
+      return samlAccessFailure(request, {
+        correlationId: randomUUID(), stage: 'complete',
+        returnTo: new URL(request.url).searchParams.get('returnTo'),
+      }, error?.status === 401 ? 400 : 503, error)
+    }
     return handleGuardError(error, request)
   }
 }

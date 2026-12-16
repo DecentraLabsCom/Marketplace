@@ -144,7 +144,7 @@ function parseScopedAffiliation(value) {
   return { role, rawDomain }
 }
 
-function logInstitutionDiagnostics({ email, homeOrganization, receivedAffiliations, validAffiliations, institutionId, effectiveScopedAffiliation }) {
+function logInstitutionDiagnostics({ correlationId, assertedInstitutionId, email, homeOrganization, receivedAffiliations, validAffiliations, institutionId, effectiveScopedAffiliation }) {
   const domains = process.env.SAML_DIAGNOSTICS_DOMAINS
   if (!domains || typeof email !== 'string') return
 
@@ -153,6 +153,8 @@ function logInstitutionDiagnostics({ email, homeOrganization, receivedAffiliatio
   if (!mailDomain || !domains.split(',').map(normalizeSamlDomain).includes(mailDomain)) return
 
   console.info('[SAML] Institution diagnostics', {
+    ...(correlationId && { correlationId }),
+    ...(assertedInstitutionId && { assertedInstitutionId: normalizeSamlDomain(assertedInstitutionId) }),
     mailDomain,
     schacHomeOrganizationPresent: Boolean(homeOrganization),
     schacHomeOrganization: normalizeSamlDomain(homeOrganization),
@@ -297,6 +299,7 @@ function getSamlIdpMetadataUrl() {
 export async function createIdentityProvider() {
   const metadataUrl = getSamlIdpMetadataUrl();
   const res = await fetch(metadataUrl);
+  if (res.ok === false) throw new Error('IdP metadata unavailable')
   const metadata = await res.text();
   
   // Parse XML
@@ -352,9 +355,17 @@ export async function createIdentityProvider() {
   return identityProvider;
 }
 
-export async function parseSAMLResponse(samlResponse) {
-  const sp = createServiceProvider();
-  const idp = await createIdentityProvider();
+export async function parseSAMLResponse(samlResponse, correlationId) {
+  let sp
+  let idp
+  try {
+    sp = createServiceProvider()
+    idp = await createIdentityProvider()
+  } catch (cause) {
+    throw Object.assign(new Error('SAML configuration unavailable', { cause }), {
+      code: sp ? 'SAML_METADATA_UNAVAILABLE' : 'SAML_SP_UNAVAILABLE',
+    })
+  }
 
   // Build a lowercase-keyed mirror of attributes for case-insensitive lookup
   const normalizeAttrs = (attributes) => {
@@ -435,7 +446,7 @@ export async function parseSAMLResponse(samlResponse) {
         'ePTI',                             // RedIRIS SIR abbreviated form
       ])
       if (!eduPersonPrincipalName) {
-        return reject(new Error(`Missing required SAML attribute: eduPersonPrincipalName. Received keys: ${Object.keys(attrs).join(', ')}`))
+        return reject(Object.assign(new Error('Missing required SAML attribute: eduPersonPrincipalName'), { code: 'MISSING_PRINCIPAL' }))
       }
       const email = getFirstAttribute(attrs, ['mail', 'urn:oid:0.9.2342.19200300.100.1.3'])
       const displayName = getFirstAttribute(attrs, ['displayName', 'urn:oid:2.16.840.1.113730.3.1.241', 'dispN', 'cn']) // dispN/cn: RedIRIS SIR abbreviated forms
@@ -443,7 +454,7 @@ export async function parseSAMLResponse(samlResponse) {
       const sn = getFirstAttribute(attrs, ['sn', 'urn:oid:2.5.4.4'])
       const personName = displayName || ((givenName && sn) ? `${givenName} ${sn}` : null)
       if (!personName) {
-        return reject(new Error('Missing required SAML attribute: personName (displayName or givenName+sn)'))
+        return reject(Object.assign(new Error('Missing required SAML attribute: personName (displayName or givenName+sn)'), { code: 'MISSING_NAME' }))
       }
       const receivedScopedAffiliations = getAllAttributes(attrs, SCOPED_AFFILIATION_KEYS)
       const validScopedAffiliations = receivedScopedAffiliations.map(parseScopedAffiliation).filter(Boolean)
@@ -479,6 +490,9 @@ export async function parseSAMLResponse(samlResponse) {
         : null
 
       logInstitutionDiagnostics({
+        correlationId,
+        // Informational only. The canonical institution always comes from the verified attributes above.
+        assertedInstitutionId: getFirstAttribute(attrs, ['institutionId']),
         email,
         homeOrganization: schacHomeOrganization,
         receivedAffiliations: receivedScopedAffiliations,

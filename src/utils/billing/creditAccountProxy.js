@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { institutionalFailure } from '@/utils/api/institutionalFailure'
 import { NextResponse } from 'next/server'
 import { getContractInstance } from '@/app/api/contract/utils/contractInstance'
 import { resolveInstitutionAddressFromSession } from '@/app/api/contract/utils/institutionSession'
@@ -15,8 +17,10 @@ const parseMovementLimit = (value) => {
 }
 
 export async function proxyCreditAccount(resource, request) {
+  const trace = { correlationId: randomUUID() }
   try {
     const { backendUrl, session, institutionDomain } = await resolveBackendUrlForSession()
+    trace.institutionId = institutionDomain
     if (!session.isSSO) throw new ForbiddenError('Institutional SSO session required')
     if (resource !== 'summary') requireProviderRole(session)
     if (!backendUrl) {
@@ -35,11 +39,10 @@ export async function proxyCreditAccount(resource, request) {
           ? `${base}/credit-accounts/${encodedAddress}/movements?limit=${parseMovementLimit(new URL(request.url).searchParams.get('limit'))}`
           : `${base}/funding-orders?institution=${encodedAddress}`
     const upstream = await institutionalBackendFetch(path, {
-      headers: await resolveForwardHeaders({
-        backendUrl,
-        institutionId: institutionDomain,
-        scope: 'billing:read',
-      }),
+      headers: {
+        ...await resolveForwardHeaders({ backendUrl, institutionId: institutionDomain, scope: 'billing:read' }),
+        'X-Correlation-ID': trace.correlationId,
+      },
       cache: 'no-store',
     })
     if (upstream.status === 404) return NextResponse.json(null, { status: 404 })
@@ -50,12 +53,14 @@ export async function proxyCreditAccount(resource, request) {
         message: 'The institutional billing service is temporarily unavailable.',
         error: new Error(`Institutional billing backend returned HTTP ${upstream.status}`),
         context: 'billing-proxy',
+        ...trace,
+        upstreamStatus: upstream.status,
         fields: { upstreamStatus: upstream.status },
       })
     }
     return NextResponse.json(await upstream.json(), { status: 200 })
   } catch (error) {
     if (error?.name === 'UnauthorizedError' || error?.name === 'ForbiddenError' || error?.name === 'BadRequestError') throw error
-    return publicErrorResponse({ status: 502, code: 'BILLING_PROXY_FAILED', message: 'The institutional billing service could not be reached.', error, context: 'billing-proxy' })
+    return publicErrorResponse({ status: 502, code: 'BILLING_PROXY_FAILED', message: 'The institutional billing service could not be reached.', error, context: 'billing-proxy', ...trace, ...institutionalFailure(error) })
   }
 }

@@ -5,6 +5,7 @@
  * @group user
  */
 
+import { createKeyStatusReader } from '@/utils/onboarding/keyStatusReader'
 import { renderHook, act, waitFor } from '@testing-library/react'
 import { useInstitutionalOnboarding, OnboardingState } from '../useInstitutionalOnboarding'
 
@@ -43,6 +44,7 @@ describe('useInstitutionalOnboarding', () => {
   beforeEach(() => {
     jest.clearAllMocks()
     mockFetch.mockReset()
+    mockUserContext.checkInstitutionalKeyStatus = createKeyStatusReader(mockUserContext.institutionDomain).read
     mockUseUser.mockReturnValue(mockUserContext)
     mockSessionStorage.getItem.mockReturnValue(null)
     mockSessionStorage.setItem.mockImplementation(() => {})
@@ -121,7 +123,7 @@ describe('useInstitutionalOnboarding', () => {
       })
 
       expect(mockFetch).toHaveBeenCalledWith('/api/onboarding/webauthn/key-status', {
-        method: 'GET',
+        method: 'GET', signal: expect.any(AbortSignal),
         credentials: 'include',
       })
       expect(result.current.state).toBe(OnboardingState.REQUIRED)
@@ -177,7 +179,7 @@ describe('useInstitutionalOnboarding', () => {
 
       expect(mockFetch).toHaveBeenCalledTimes(1)
       expect(mockFetch).toHaveBeenCalledWith('/api/onboarding/webauthn/key-status', {
-        method: 'GET', credentials: 'include',
+        method: 'GET', credentials: 'include', signal: expect.any(AbortSignal),
       })
     })
 
@@ -419,7 +421,7 @@ describe('useInstitutionalOnboarding', () => {
       })
 
       expect(mockFetch).toHaveBeenCalledWith('/api/onboarding/webauthn/options', {
-        method: 'POST',
+        method: 'POST', signal: expect.any(AbortSignal),
         credentials: 'include',
       })
       expect(result.current.state).toBe(OnboardingState.REDIRECTING)
@@ -447,10 +449,25 @@ describe('useInstitutionalOnboarding', () => {
       expect(resultData).toBeNull()
     })
 
+    it('ignores a late options response after closing the modal', async () => {
+      let finish
+      mockFetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const { result } = renderHook(() => useInstitutionalOnboarding(), { wrapper })
+      await act(async () => {
+        const pending = result.current.initiateOnboarding()
+        result.current.reset()
+        finish({ ok: true, json: async () => ({ sessionId: 'old', ceremonyUrl: 'https://backend.example.com' }) })
+        expect(await pending).toBeNull()
+      })
+      expect(result.current.state).toBe(OnboardingState.IDLE)
+      expect(result.current.sessionData).toBeNull()
+    })
+
     it('should handle IB call error', async () => {
       mockFetch.mockResolvedValueOnce({
         ok: false,
         status: 500,
+        headers: { get: () => 'options-ref' },
         json: () => Promise.resolve({ error: 'Internal server error' })
       })
 
@@ -463,6 +480,7 @@ describe('useInstitutionalOnboarding', () => {
 
       expect(result.current.state).toBe(OnboardingState.FAILED)
       expect(result.current.error).toContain('Internal server error')
+      expect(result.current.supportReference).toBe('options-ref')
       expect(resultData).toBeNull()
     })
   })
@@ -853,7 +871,7 @@ describe('useInstitutionalOnboarding', () => {
 
       await waitFor(() => {
         expect(mockFetch).toHaveBeenCalledWith('/api/onboarding/webauthn/key-status', {
-          method: 'GET',
+          method: 'GET', signal: expect.any(AbortSignal),
           credentials: 'include',
         })
       })
@@ -867,9 +885,39 @@ describe('useInstitutionalOnboarding', () => {
   })
 
   describe('session restoration', () => {
+    it('can mount and reset when the browser denies session storage', () => {
+      mockSessionStorage.getItem.mockImplementationOnce(() => { throw new Error('Storage unavailable') })
+      mockSessionStorage.removeItem.mockImplementationOnce(() => { throw new Error('Storage unavailable') })
+      const { result } = renderHook(() => useInstitutionalOnboarding(), { wrapper })
+      act(() => result.current.reset())
+      expect(result.current.state).toBe(OnboardingState.IDLE)
+    })
+
+    it('stops polling when unmounted during the wait between attempts', async () => {
+      jest.useFakeTimers()
+      try {
+        mockFetch.mockResolvedValue({ ok: true, json: async () => ({ status: 'PENDING' }) })
+        const { result, unmount } = renderHook(() => useInstitutionalOnboarding({ pollInterval: 100 }), { wrapper })
+        await act(async () => { result.current.pollForCompletion({ sessionId: 'id', backendUrl: 'https://backend.example' }) })
+        unmount()
+        await act(async () => { await jest.advanceTimersByTimeAsync(150) })
+        expect(mockFetch).toHaveBeenCalledTimes(1)
+      } finally { jest.useRealTimers() }
+    })
+
+    it('discards a prior account ceremony even at the same institution', () => {
+      mockSessionStorage.getItem.mockReturnValue(JSON.stringify({
+        sessionId: 'old', backendUrl: mockUserContext.institutionBackendUrl,
+        institutionId: mockUserContext.institutionDomain, stableUserId: 'other',
+      }))
+      renderHook(() => useInstitutionalOnboarding(), { wrapper })
+      expect(mockSessionStorage.removeItem).toHaveBeenCalledWith('onboarding_session')
+      expect(mockFetch).not.toHaveBeenCalled()
+    })
+
     it('should restore session from storage on mount', async () => {
       const storedSession = {
-        sessionId: 'stored123',
+        sessionId: 'stored123', stableUserId: 'user123', institutionId: 'university.edu',
         backendUrl: 'https://backend.example.com'
       }
 
@@ -877,12 +925,13 @@ describe('useInstitutionalOnboarding', () => {
 
       // Mock successful completion via polling
       mockFetch.mockResolvedValueOnce({
-        json: () => Promise.resolve({ status: 'SUCCESS' })
+        ok: true, json: () => Promise.resolve({ status: 'SUCCESS' })
       })
 
-      renderHook(() => useInstitutionalOnboarding({ autoPoll: true }), { wrapper })
+      const { result } = renderHook(() => useInstitutionalOnboarding({ autoPoll: true }), { wrapper })
 
       await waitFor(() => {
+        expect(result.current.state).toBe(OnboardingState.COMPLETED)
         expect(mockSessionStorage.getItem).toHaveBeenCalledWith('onboarding_session')
       })
     })

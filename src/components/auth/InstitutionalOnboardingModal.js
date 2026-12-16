@@ -9,7 +9,7 @@
 
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import PropTypes from 'prop-types'
 import { useInstitutionalOnboarding, OnboardingState } from '@/hooks/user/useInstitutionalOnboarding'
 import { Button } from '@/components/ui/Button'
@@ -73,6 +73,7 @@ export function InstitutionalOnboardingModal({
   const {
     state,
     error,
+    supportReference,
     isLoading,
     isCompleted,
     hasBackend,
@@ -90,8 +91,11 @@ export function InstitutionalOnboardingModal({
   // Notify parent only when an onboarding ceremony actually completes.
   // "Advisory" paths can report isCompleted=true (IB has credential) but
   // still need to keep this modal open for the user.
+  const completionReported = useRef(false)
   useEffect(() => {
-    if (state === OnboardingState.COMPLETED && isCompleted && onComplete) {
+    if (state !== OnboardingState.COMPLETED) completionReported.current = false
+    else if (!completionReported.current && isCompleted && onComplete) {
+      completionReported.current = true
       onComplete()
     }
   }, [state, isCompleted, onComplete])
@@ -151,6 +155,7 @@ export function InstitutionalOnboardingModal({
           {error && (
             <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
               {error}
+              {supportReference && <small className="block">Support reference {supportReference}</small>}
             </p>
           )}
 
@@ -373,13 +378,14 @@ export function InstitutionalOnboardingModal({
               <p className="text-gray-600 text-sm">
                 Your institution&apos;s service is temporarily unavailable. You can still browse the Marketplace and view labs, but you can&apos;t book, manage reservations, or start a lab session right now.
               </p>
+              {supportReference && <small className="block mt-3 text-gray-500">Support reference {supportReference}</small>}
             </div>
 
             <div className="flex gap-3 justify-end pt-2">
               <Button variant="secondary" onClick={handleClose}>
                 Continue browsing
               </Button>
-              <Button variant="primary" onClick={checkOnboardingStatus}>
+              <Button variant="primary" onClick={() => checkOnboardingStatus()}>
                 Try again
               </Button>
             </div>
@@ -397,6 +403,7 @@ export function InstitutionalOnboardingModal({
             <h3 className="text-lg font-semibold text-gray-900 mb-2">Setup Failed</h3>
             <p className="text-gray-600 text-sm text-center mb-2">
               {error || 'Something went wrong during the setup process.'}
+              {supportReference && <small className="block">Support reference {supportReference}</small>}
             </p>
             <div className="flex gap-3 mt-4">
               <Button variant="secondary" onClick={handleClose}>

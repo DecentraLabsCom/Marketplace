@@ -21,6 +21,9 @@ import { InstitutionalOnboardingModal } from './InstitutionalOnboardingModal'
 export function InstitutionalOnboardingWrapper() {
   const { 
     isSSO,
+    isLoggingOut,
+    user,
+    institutionBackendUrl,
     showOnboardingModal,
     isAddingPasskey,
     closeOnboardingModal,
@@ -29,12 +32,13 @@ export function InstitutionalOnboardingWrapper() {
   } = useUser()
 
   // Only render for SSO users
-  if (!isSSO) {
+  if (!isSSO || isLoggingOut) {
     return null
   }
 
   return (
     <InstitutionalOnboardingModal
+      key={JSON.stringify([user?.id, institutionBackendUrl])}
       isOpen={showOnboardingModal}
       additionalPasskeyMode={isAddingPasskey}
       onClose={closeOnboardingModal}

@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useCallback, useContext, useRef } from 'react'
+import { useMemo, useState, useEffect, useCallback, useContext, useRef } from 'react'
 import PropTypes from 'prop-types'
 import { useQueryClient } from '@tanstack/react-query'
 import { 
@@ -10,15 +10,12 @@ import {
 } from '@/hooks/user/useUsers'
 import { useInstitutionRegistration } from '@/hooks/user/useInstitutionRegistration'
 import { providerQueryKeys } from '@/utils/hooks/queryKeys'
-import { 
-  ErrorBoundary,
-  useErrorHandler,
-  ErrorCategory
-} from '@/utils/errorBoundaries'
+import { useErrorHandler } from '@/utils/errorBoundaries'
+import UserAreaBoundary from '@/components/auth/UserAreaBoundary'
 import { createOptimizedContext } from '@/utils/optimizedContext'
 import devLog from '@/utils/dev/logger'
+import { createKeyStatusReader } from '@/utils/onboarding/keyStatusReader'
 import {
-    hasBrowserCredentialMarkerVerified,
     markBrowserCredentialAdvisoryDismissed,
     markBrowserCredentialVerified,
 } from '@/utils/onboarding/browserCredentialMarker'
@@ -51,16 +48,16 @@ const { Context: UserContextInternal, Provider: OptimizedUserProvider, useContex
  */
 function getInstitutionName(userData) {
     // First priority: use organizationName if available (more direct)
-    if (userData.organizationName) {
+    if (typeof userData.organizationName === 'string' && userData.organizationName) {
         return userData.organizationName.toUpperCase();
     }
     
     // Fallback: extract from affiliation domain
-    if (userData.affiliation) {
+    if (typeof userData.affiliation === 'string' && userData.affiliation) {
         return userData.affiliation.split('.')[0].toUpperCase();
     }
 
-    if (userData.institutionName) {
+    if (typeof userData.institutionName === 'string' && userData.institutionName) {
         return userData.institutionName;
     }
     
@@ -80,6 +77,7 @@ function UserDataCore({ children }) {
     // undefined = unknown/initializing until the SSO session resolves
     const [isSSO, setIsSSO] = useState(undefined);
     const [user, setUser] = useState(null);
+    const logoutPending = useRef(false)
     const [isLoggingOut, setIsLoggingOut] = useState(false);
     // Institutional onboarding state (WebAuthn credential at IB)
     const [institutionalOnboardingStatus, setInstitutionalOnboardingStatus] = useState(null); // null, 'pending', 'required', 'completed', 'advisory', 'no_backend', 'unavailable'
@@ -115,123 +113,43 @@ function UserDataCore({ children }) {
         }
     }, [queryClient, refetchSSO]);
 
-    const institutionDomain = user?.affiliation || user?.schacHomeOrganization || null;
+    const institutionDomain = ssoData?.user?.affiliation || ssoData?.user?.schacHomeOrganization || null
+    const { institutionRegistrationStatus, institutionRegistrationWallet, institutionBackendUrl, retryInstitution } =
+        useInstitutionRegistration(isSSO && !isLoggingOut, ssoData?.user, institutionDomain)
 
-    // Resolve whether the institution is registered on-chain and derive
-    // its wallet address and backend URL.
-    const { institutionRegistrationStatus, institutionRegistrationWallet, institutionBackendUrl } =
-        useInstitutionRegistration(isSSO, user, institutionDomain);
+    // The nonce changes on a new login, even for the same account. Do not key
+    // this effect on the entire profile, which changes as wallet data arrives.
+    const sessionKey = ssoData?.logoutNonce || ssoData?.user?.id || ssoData?.user?.eduPersonPrincipalName
+    const keyReader = useMemo(() => {
+        if (!isSSO || !sessionKey || !institutionBackendUrl || !institutionDomain) return null
+        return createKeyStatusReader(institutionDomain)
+    }, [isSSO, sessionKey, institutionDomain, institutionBackendUrl])
 
-    // Check institutional onboarding status after SSO login
-    // This verifies if the user has registered a WebAuthn credential at their IB
+    const checkInstitutionalKeyStatus = useCallback(async (refresh = false) => {
+        if (!keyReader || logoutPending.current) return null
+        const result = await keyReader.read(refresh)
+        if (!result || logoutPending.current) return null
+        onboardingStableUserIdRef.current = result.stableUserId || null
+        setInstitutionalOnboardingStatus(result.status)
+        if (result.status === 'completed') setShowOnboardingModal(false)
+        return result
+    }, [keyReader])
+
     useEffect(() => {
-        if (!isSSO || !user || institutionalOnboardingStatus !== null) {
-            return;
-        }
-
-        if (!institutionRegistrationStatus || institutionRegistrationStatus === 'checking') {
-            return;
-        }
-
-        if (institutionRegistrationStatus !== 'registered') {
-            devLog.log('[InstitutionalOnboarding] Institution not registered, skipping onboarding check');
-            return;
-        }
-
-        // Need backend URL to check onboarding status
-        if (!institutionBackendUrl) {
-            // Avoid locking the flow in "no_backend" during transient state propagation.
-            // institutionBackendUrl can be populated a tick after institutionRegistrationStatus.
-            devLog.log('[InstitutionalOnboarding] Waiting for backend URL before onboarding check');
-            return;
-        }
-
-        let cancelled = false;
-
-        const checkInstitutionalOnboarding = async () => {
-            try {
-                devLog.log('[InstitutionalOnboarding] Checking status for SSO user...');
-                
-                // The Marketplace keeps the institutional authorization server-side.
-                const statusResponse = await fetch('/api/onboarding/webauthn/key-status', {
-                    method: 'GET',
-                    credentials: 'include',
-                });
-
-                if (cancelled) return;
-
-                if (!statusResponse.ok) {
-                    devLog.warn('[InstitutionalOnboarding] Status fetch failed:', statusResponse.status);
-                    setInstitutionalOnboardingStatus('unavailable');
-                    setShowOnboardingModal(true);
-                    return;
-                }
-
-                const statusData = await statusResponse.json();
-                const stableUserId = statusData.stableUserId;
-                const institutionIdFromSession = statusData.institutionId || institutionDomain || null;
-
-                if (!stableUserId) {
-                    devLog.warn('[InstitutionalOnboarding] No stableUserId in session');
-                    setInstitutionalOnboardingStatus('unavailable');
-                    setShowOnboardingModal(true);
-                    return;
-                }
-
-                if (typeof statusData.hasCredential !== 'boolean') {
-                    devLog.warn('[InstitutionalOnboarding] Status response did not confirm credential presence');
-                    setInstitutionalOnboardingStatus('unavailable');
-                    setShowOnboardingModal(true);
-                    return;
-                }
-                onboardingStableUserIdRef.current = stableUserId;
-                const browserMarker = {
-                    stableUserId,
-                    institutionId: institutionIdFromSession,
-                };
-
-                if (cancelled) return;
-
-                // key-status endpoint returns { hasCredential: boolean, hasPlatformCredential?: boolean }
-                if (statusData.hasCredential) {
-                    const isVerifiedBrowser = hasBrowserCredentialMarkerVerified(browserMarker);
-
-                    // Browser-level marker: if this browser has never acknowledged/used
-                    // the passkey for this institutional account, force advisory.
-                    if (!isVerifiedBrowser) {
-                        devLog.log('[InstitutionalOnboarding] IB has credential but browser marker is missing; forcing advisory modal');
-                        setInstitutionalOnboardingStatus('advisory');
-                        setShowOnboardingModal(true);
-                        return;
-                    }
-
-                    // Browser is already recognized for this user/institution.
-                    devLog.log('[InstitutionalOnboarding] User already onboarded (recognized browser marker)');
-                    markBrowserCredentialVerified(browserMarker);
-                    setInstitutionalOnboardingStatus('completed');
-                    setShowOnboardingModal(false);
-                    return;
-                }
-
-                // Registration is needed only after the backend confirms no credential.
-                devLog.log('[InstitutionalOnboarding] Backend confirmed no credential');
-                setInstitutionalOnboardingStatus('required');
-                setShowOnboardingModal(true);
-
-            } catch (error) {
-                devLog.warn('[InstitutionalOnboarding] Check failed:', error);
-                // A failed check cannot establish that the user has no passkey.
-                setInstitutionalOnboardingStatus('unavailable');
-                setShowOnboardingModal(true);
-            }
-        };
-
-        checkInstitutionalOnboarding();
-
+        let active = true
+        setInstitutionalOnboardingStatus(null)
+        setShowOnboardingModal(false)
+        setIsAddingPasskey(false)
+        onboardingStableUserIdRef.current = null
+        if (!keyReader) return
+        checkInstitutionalKeyStatus().then(result => {
+            if (active && result && result.status !== 'completed') setShowOnboardingModal(true)
+        })
         return () => {
-            cancelled = true;
-        };
-    }, [isSSO, user, institutionalOnboardingStatus, institutionRegistrationStatus, institutionBackendUrl, institutionDomain]);
+            active = false
+            keyReader.cancel()
+        }
+    }, [keyReader, checkInstitutionalKeyStatus])
 
     // Reauthenticate against the backend credential horizon. Activity triggers
     // the redirect so an idle user is not interrupted by a timer.
@@ -248,7 +166,8 @@ function UserDataCore({ children }) {
             devLog.log('[SAML] Reauthentication required before SSO session expiry');
             window.location.assign(buildSamlReauthenticationUrl(window.location));
         };
-        const handleActivity = () => {
+        const handleActivity = (event) => {
+            if (logoutPending.current || event.target?.closest?.('[data-sso-logout]')) return
             if (isSessionReauthenticationDue(user)) {
                 startReauthentication();
             }
@@ -264,16 +183,7 @@ function UserDataCore({ children }) {
         user?.samlAssertionExpiresAt,
     ]);
 
-    // Reset institutional onboarding status on logout
-    useEffect(() => {
-        if (!isSSO || !user) {
-            setInstitutionalOnboardingStatus(null);
-            setShowOnboardingModal(false);
-            onboardingStableUserIdRef.current = null;
-        }
-    }, [isSSO, user]);
-
-    const currentIsSSO = Boolean(ssoData?.user);
+    const currentIsSSO = !isLoggingOut && Boolean(ssoData?.user);
     const address = institutionRegistrationWallet || null;
     const isConnected = Boolean(address);
 
@@ -290,7 +200,7 @@ function UserDataCore({ children }) {
     // Get provider details only if user is a provider
     const { data: providersData } = useGetLabProviders({
         isSSO: currentIsSSO, // Pass explicitly to avoid context dependency
-        enabled: Boolean(providerStatus?.isLabProvider), // Only fetch if user is confirmed provider
+        enabled: currentIsSSO && Boolean(providerStatus?.isLabProvider), // Only fetch if user is confirmed provider
         staleTime: 10 * 60 * 1000, // 10 minutes for provider list
     });
 
@@ -367,7 +277,7 @@ function UserDataCore({ children }) {
 
         // Handle SSO session data - authentication is institutional-only.
         if (ssoData) {
-            devLog.log('🔑 Processing SSO data:', ssoData);
+
             
             // Only update isSSO if it has changed to prevent infinite loops
             const newIsSSO = Boolean(ssoData.user);
@@ -407,9 +317,9 @@ function UserDataCore({ children }) {
             };
             
             // Get provider name from providers list if available
-            if (providerStatus.isLabProvider && providersData?.providers) {
+            if (providerStatus.isLabProvider && Array.isArray(providersData?.providers)) {
                 const providerInfo = providersData.providers.find(p => 
-                    p.account?.toLowerCase() === address.toLowerCase()
+                    typeof p?.account === 'string' && p.account.toLowerCase() === address.toLowerCase()
                 );
                 if (providerInfo?.name) {
                     updatedUser.name = providerInfo.name;
@@ -440,10 +350,7 @@ function UserDataCore({ children }) {
         if (shouldUpdate) {
             setUser(prev => {
                 // Deep comparison to avoid unnecessary updates
-                const hasChanged = JSON.stringify(prev) !== JSON.stringify({ ...prev, ...updatedUser });
-                if (hasChanged) {
-                    return { ...prev, ...updatedUser };
-                }
+                if (JSON.stringify(prev) !== JSON.stringify(updatedUser)) return updatedUser;
                 return prev;
             });
         }
@@ -484,93 +391,39 @@ function UserDataCore({ children }) {
         }
     }, [address, refreshProviderStatusFromCache, handleError]);
 
-    // SSO logout function
+    // Do not announce a successful logout until the server confirms the session is gone.
     const logoutSSO = useCallback(async () => {
-        devLog.log('🚪 SSO LOGOUT STARTED');
-        
-        // Set logout flag IMMEDIATELY to prevent any queries from running
-        setIsLoggingOut(true);
-        // Reset institutional onboarding state on logout
-        setInstitutionalOnboardingStatus(null);
-        setShowOnboardingModal(false);
-        setIsAddingPasskey(false);
-        devLog.log('🔒 Logout flag set - ALL SSO queries now disabled');
-        
-        // Small delay to ensure state propagates and disables queries
-        await new Promise(resolve => setTimeout(resolve, 200));
-        
+        if (logoutPending.current) return false
+        logoutPending.current = true
+        keyReader?.cancel()
+        setIsLoggingOut(true)
+        setShowOnboardingModal(false)
         try {
-            
-            // Clear local state immediately
-            setIsSSO(false);
-            setUser(null);
-            devLog.log('✅ Local state cleared (isSSO=false, user=null)');
-            
-            // Use cache update utility to clear SSO session
-            clearSSOSession();
-            
-            // Call logout endpoint and wait for completion
-            devLog.log('🌐 Calling logout endpoint...');
-            const response = await fetch("/api/auth/logout", {
+            const response = await fetch('/api/auth/logout', {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRF-Token': ssoData?.logoutNonce || '',
-                },
+                headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': ssoData?.logoutNonce || '' },
                 credentials: 'include',
-            });
-            
-            if (!response.ok) {
-                devLog.log('❌ Logout endpoint failed:', response.status);
-            } else {
-                const data = await response.json();
-                devLog.log('✅ Server session cleared:', data);
-            }
-            
-            // Wait longer to ensure server-side cleanup is complete
-            devLog.log('⏰ Waiting for server cleanup to complete...');
-            await new Promise(resolve => setTimeout(resolve, 2000));
-            
-            // Verify session is actually cleared by making a test call
-            devLog.log('🔍 Verifying session is cleared...');
-            try {
-                const verifyResponse = await fetch('/api/auth/sso/session', {
-                    method: 'GET',
-                    credentials: 'include'
-                });
-                const sessionData = await verifyResponse.json();
-                if (sessionData.user || sessionData.isSSO) {
-                    devLog.log('⚠️ Session still active after logout, forcing additional cleanup');
-                } else {
-                    devLog.log('✅ Session verification: successfully cleared');
-                }
-            } catch (verifyError) {
-                devLog.log('ℹ️ Session verification failed (likely good - no session):', verifyError.message);
-            }
-            
-            // Triple-clear cache to ensure any background refetches are overridden
-            devLog.log('🔒 Final aggressive cache cleanup...');
-            clearSSOSession();
-            
-            // Keep logout flag active for longer to ensure no race conditions
-            setTimeout(() => {
-                devLog.log('🔄 Re-enabling queries after logout cleanup');
-                setIsLoggingOut(false);
-            }, 3000); // 3 seconds total to ensure complete cleanup
-
-            devLog.log('✅ SSO LOGOUT COMPLETED');
-            return true;
-        } catch (error) {
-            devLog.log('❌ SSO LOGOUT ERROR:', error);
-            handleError(error, { context: 'SSO logout' });
-            // Even if there's an error, still clear local state
-            setIsSSO(false);
-            setUser(null);
-            clearSSOSession();
-            setTimeout(() => setIsLoggingOut(false), 3000);
-            return true;
+            })
+            if (!response.ok && response.status !== 401) throw new Error('Logout rejected')
+            const verify = await fetch('/api/auth/sso/session', {
+                method: 'GET', credentials: 'include', cache: 'no-store',
+            })
+            if (!verify.ok) throw new Error('Session verification failed')
+            const session = await verify.json()
+            if (session?.user !== null || session.isSSO) throw new Error('Logout not confirmed')
+            clearSSOSession()
+            setIsSSO(false)
+            setUser(null)
+            return true
+        } catch {
+            // Recover the authoritative account and nonce for a later retry.
+            await Promise.resolve(refetchSSO()).catch(() => {})
+            return false
+        } finally {
+            logoutPending.current = false
+            setIsLoggingOut(false)
         }
-    }, [queryClient, handleError, clearSSOSession, ssoData?.logoutNonce]);
+    }, [keyReader, clearSSOSession, ssoData?.logoutNonce, refetchSSO])
 
     // Institutional onboarding handlers
     const resolveBrowserMarkerIdentity = useCallback(() => ({
@@ -597,11 +450,12 @@ function UserDataCore({ children }) {
 
     const handleOnboardingComplete = useCallback(() => {
         devLog.log('[InstitutionalOnboarding] Onboarding completed successfully');
+        keyReader?.cancel()
         markBrowserPasskeyVerified();
         setIsAddingPasskey(false);
         setInstitutionalOnboardingStatus('completed');
         setShowOnboardingModal(false);
-    }, [markBrowserPasskeyVerified]);
+    }, [keyReader, markBrowserPasskeyVerified]);
 
     const handleOnboardingSkip = useCallback(() => {
         devLog.log('[InstitutionalOnboarding] User skipped onboarding');
@@ -636,9 +490,10 @@ function UserDataCore({ children }) {
         setShowOnboardingModal(false);
     }, [dismissBrowserAdvisory, institutionalOnboardingStatus, markBrowserPasskeyVerified]);
 
-    const providerAuthURI = providersData?.providers?.find((provider) => (
-        provider.account?.toLowerCase() === address?.toLowerCase()
-    ))?.authURI || '';
+    const providerAuthURI = Array.isArray(providersData?.providers) && address
+        ? providersData.providers.find(provider => typeof provider?.account === 'string'
+            && provider.account.toLowerCase() === address.toLowerCase())?.authURI || ''
+        : ''
 
     const value = {
         // User state
@@ -647,6 +502,7 @@ function UserDataCore({ children }) {
         isProvider,
         isProviderLoading, // Only provider loading, not combined with SSO
         isLoggedIn,
+        isLoggingOut,
         isConnected,
         address,
         hasIncompleteData,
@@ -654,6 +510,8 @@ function UserDataCore({ children }) {
         
         // Institutional onboarding state
         institutionalOnboardingStatus,
+        checkInstitutionalKeyStatus,
+        retryInstitution,
         showOnboardingModal,
         isAddingPasskey,
         needsInstitutionalOnboarding: institutionalOnboardingStatus === 'required' || institutionalOnboardingStatus === 'pending',
@@ -697,14 +555,11 @@ function UserDataCore({ children }) {
  */
 export function UserData({ children }) {
     return (
-        <ErrorBoundary 
-            fallback={() => <div>Error loading user data</div>}
-            category={ErrorCategory.COMPONENT}
-        >
+        <UserAreaBoundary area="account">
             <UserDataCore>
                 {children}
             </UserDataCore>
-        </ErrorBoundary>
+        </UserAreaBoundary>
     );
 }
 
