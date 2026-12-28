@@ -12,6 +12,7 @@
 
 import devLog from '@/utils/dev/logger'
 import marketplaceJwtService from '@/utils/auth/marketplaceJwt'
+import { readWithRpcRecovery } from '@/server/contract/readWithRpcRecovery'
 import { getContractInstance } from '@/app/api/contract/utils/contractInstance'
 import {
   institutionalBackendFetch,
@@ -81,7 +82,7 @@ export async function isInstitutionalBackendSuspended(institutionId) {
   }
 }
 
-async function readCachedBackend(institutionId, normalizedId) {
+async function readCachedBackend(normalizedId) {
   if (hasRedisConfig()) {
     try {
       const cached = await redisCommand(['GET', cacheKey(BACKEND_CACHE_PREFIX, normalizedId)])
@@ -94,14 +95,14 @@ async function readCachedBackend(institutionId, normalizedId) {
   }
 
   const now = Date.now()
-  const cached = backendCache.get(institutionId) || backendCache.get(normalizedId)
+  const cached = backendCache.get(normalizedId)
   if (!cached) return null
   if (cached.expiresAt > now) return cached.url
-  removeMemoryCache(institutionId, normalizedId)
+  backendCache.delete(normalizedId)
   return null
 }
 
-async function cacheResolvedBackend(institutionId, normalizedId, url) {
+async function cacheResolvedBackend(normalizedId, url) {
   if (hasRedisConfig()) {
     try {
       await redisCommand([
@@ -119,7 +120,6 @@ async function cacheResolvedBackend(institutionId, normalizedId, url) {
   }
 
   const cacheEntry = { url, expiresAt: Date.now() + INSTITUTIONAL_BACKEND_CACHE_TTL_MS }
-  backendCache.set(institutionId, cacheEntry)
   backendCache.set(normalizedId, cacheEntry)
 }
 
@@ -130,7 +130,8 @@ async function cacheResolvedBackend(institutionId, normalizedId, url) {
  * This enables decentralized discovery and dynamic updates without redeploys.
  * 
  * @param {string} institutionId - The institution identifier (e.g., "uned.es" from schacHomeOrganization)
- * @returns {Promise<string|null>} The backend URL or null if not found
+ * @returns {Promise<string|null>} The backend URL or null if not configured or disabled
+ * @throws When the registry cannot be consulted or its result is invalid.
  */
 export async function resolveInstitutionalBackendUrl(institutionId) {
   if (!institutionId) {
@@ -145,28 +146,16 @@ export async function resolveInstitutionalBackendUrl(institutionId) {
       return null
     }
 
-    const cached = await readCachedBackend(institutionId, normalizedId)
+    const cached = await readCachedBackend(normalizedId)
     if (cached) return cached
 
     const contract = await getContractInstance()
-    const resolveBackend = async (domain) => {
-      if (typeof contract.getSchacHomeOrganizationBackend !== 'function') {
-        return null
-      }
-
-      const rawUrl = await contract.getSchacHomeOrganizationBackend(domain)
-      if (!rawUrl || typeof rawUrl !== 'string') {
-        return null
-      }
-
-      return normalizeInstitutionalBackendBaseUrl(rawUrl)
-    }
-
-    // Try exact match first
-    let backendUrl = await resolveBackend(normalizedId)
+    const rawUrl = await readWithRpcRecovery(contract, current => current.getSchacHomeOrganizationBackend(normalizedId))
+    if (typeof rawUrl !== 'string') throw new Error('Invalid registry response')
+    const backendUrl = rawUrl.trim() ? normalizeInstitutionalBackendBaseUrl(rawUrl) : null
 
     if (backendUrl) {
-      await cacheResolvedBackend(institutionId, normalizedId, backendUrl)
+      await cacheResolvedBackend(normalizedId, backendUrl)
       devLog.log('[InstitutionalBackend] Resolved backend for', institutionId, '->', backendUrl)
       return backendUrl
     }
@@ -174,8 +163,10 @@ export async function resolveInstitutionalBackendUrl(institutionId) {
     devLog.warn('[InstitutionalBackend] No backend configured for institution:', institutionId)
     return null
   } catch (error) {
-    devLog.error('[InstitutionalBackend] Failed to resolve backend:', error)
-    return null
+    throw Object.assign(new Error('Institution registry unavailable', { cause: error }), {
+      status: 503,
+      code: 'INSTITUTION_REGISTRY_UNAVAILABLE',
+    })
   }
 }
 

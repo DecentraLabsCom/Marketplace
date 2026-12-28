@@ -19,10 +19,12 @@ import { cookies } from 'next/headers';
 import { getSessionFromCookies } from './sessionCookie';
 import { SessionStoreUnavailableError } from './sessionStore';
 import { getContractInstance } from '@/app/api/contract/utils/contractInstance';
+import { normalizeInstitutionDomain } from './institutionDomain';
 import { readLabCreatorPucHash, ZERO_BYTES32 } from '@/utils/blockchain/labCreatorHash';
 import { getPucHashFromSession } from './puc';
 import { getAffiliationRole } from './roleValidation';
 import devLog from '@/utils/dev/logger';
+import { institutionalFailure } from '@/utils/api/institutionalFailure'
 import { publicErrorResponse } from '@/utils/security/publicError';
 
 // ===== Custom Error Classes =====
@@ -166,15 +168,7 @@ function isTransientOwnershipError(error) {
 }
 
 function normalizeOrganizationDomain(value) {
-  if (!value || typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim().toLowerCase();
-  if (!trimmed) return null;
-  if (!/^[a-z0-9.-]+$/.test(trimmed)) {
-    return null;
-  }
-  return trimmed;
+  return normalizeInstitutionDomain(value);
 }
 
 async function resolveInstitutionWalletFromSession(session) {
@@ -419,6 +413,13 @@ export function extractLabIdFromPath(filePath) {
  * @returns {NextResponse} JSON error response
  */
 export function handleGuardError(error, request = null) {
+  const failure = institutionalFailure(error)
+  if (failure.status) {
+    return publicErrorResponse({
+      ...failure, error, context: 'institutional-service',
+      message: 'The institutional service is temporarily unavailable.',
+    })
+  }
   if (error instanceof HttpError) {
     return publicErrorResponse({
       status: error.status,

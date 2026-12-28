@@ -3,7 +3,8 @@
  * Handles GET requests to redirect users to SSO identity provider
  */
 import { NextResponse } from 'next/server'
-import { randomBytes } from 'node:crypto'
+import { samlAccessFailure } from '@/utils/auth/samlAccessFailure'
+import { randomBytes, randomUUID } from 'node:crypto'
 import { createServiceProvider, createIdentityProvider } from '@/utils/auth/sso'
 import {
   createSamlLoginTransaction,
@@ -15,10 +16,14 @@ import {
  * @returns {Response} Redirect response to SSO login URL or error
  */
 export async function GET(request) {
+  const trace = { correlationId: randomUUID(), stage: 'service-provider' }
   try {
     const returnTo = normalizeSamlReturnTo(new URL(request.url).searchParams.get('returnTo'))
+    trace.returnTo = returnTo
     const sp = createServiceProvider()
+    trace.stage = 'metadata'
     const idp = await createIdentityProvider()
+    trace.stage = 'login-request'
     const relayState = randomBytes(32).toString('base64url')
 
     return await new Promise((resolve) => {
@@ -27,20 +32,21 @@ export async function GET(request) {
         force_authn: false,
       }, async (error, loginUrl, requestId) => {
         if (error || !loginUrl || !requestId) {
-          resolve(new NextResponse('Failed to create SSO login URL', { status: 500 }))
+          resolve(samlAccessFailure(request, trace, 503))
           return
         }
         try {
+          trace.stage = 'login-store'
           const transaction = { requestId, relayState }
           if (returnTo) transaction.returnTo = returnTo
           await createSamlLoginTransaction(transaction)
           resolve(NextResponse.redirect(loginUrl))
-        } catch {
-          resolve(NextResponse.json({ error: 'SSO is temporarily unavailable' }, { status: 503 }))
+        } catch (error) {
+          resolve(samlAccessFailure(request, trace, 503, error))
         }
       })
     })
-  } catch {
-    return NextResponse.json({ error: 'SSO is temporarily unavailable' }, { status: 503 })
+  } catch (error) {
+    return samlAccessFailure(request, trace, 503, error)
   }
 }

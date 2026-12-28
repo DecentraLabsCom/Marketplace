@@ -145,7 +145,7 @@ const getSSOSessionQueryFn = createSSRSafeQuery(async () => {
   }
   
   const data = await response.json();
-  devLog.log('getSSOSessionQueryFn:', data);
+
   
   // Return consistent format
   return {

@@ -408,6 +408,20 @@ describe('gatewayProxy', () => {
       expect(undiciFetch).toHaveBeenCalledTimes(1)
     })
 
+    test('isolates session, onboarding and credit failures on a shared origin', async () => {
+      const base = 'https://consumer.example.com/proxy'
+      undiciFetch.mockResolvedValue({ status: 502, headers: new Headers() })
+      for (let id = 0; id < 3; id++) {
+        await mod.institutionalBackendFetch(base + '/onboarding/webauthn/key-status/' + id)
+      }
+      undiciFetch.mockResolvedValue({ status: 200, headers: new Headers() })
+      await mod.institutionalBackendFetch(base + '/auth/saml/session')
+      await mod.institutionalBackendFetch(base + '/billing/credit-accounts/abc')
+      await expect(mod.institutionalBackendFetch(base + '/onboarding/webauthn/options'))
+        .rejects.toMatchObject({ status: 503, code: 'INSTITUTIONAL_CIRCUIT_OPEN', retryAfter: 60 })
+      expect(undiciFetch).toHaveBeenCalledTimes(5)
+    })
+
     test('opens the backend circuit after repeated transient failures', async () => {
       undiciFetch.mockResolvedValue({ status: 503, headers: new Headers() })
       const url = 'https://consumer.example.com/auth/checkin-institutional'

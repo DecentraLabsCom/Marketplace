@@ -6,6 +6,13 @@ import { defaultNetworks, alchemyNetworks, ankrNetworks,
 const providerCache = new Map();
 const PROVIDER_CACHE_TTL = 24 * 60 * 60 * 1000; // 24 hours cache
 
+// Evict only the exhausted instance. Other requests may already be using a replacement.
+export function evictExhaustedProvider(provider) {
+    for (const [key, record] of providerCache) {
+        if (record.provider === provider) providerCache.delete(key)
+    }
+}
+
 function buildRpcUrl(base, projectId) {
     if (!base || typeof base !== 'string') return null;
     const trimmed = base.trim();
@@ -33,7 +40,6 @@ export default async function getProvider(network) {
     const cached = providerCache.get(cacheKey);
     
     if (cached && (Date.now() - cached.timestamp) < PROVIDER_CACHE_TTL) {
-        console.log(`✅ Using cached FallbackProvider for ${network.name} (contains ${cached.providerCount || 'unknown'} providers)`);
         return cached.provider;
     }
 

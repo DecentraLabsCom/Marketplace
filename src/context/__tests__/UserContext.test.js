@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   buildSamlReauthenticationUrl,
@@ -101,6 +101,78 @@ describe("UserData Context", () => {
       error: null,
     });
   });
+
+  function mockInstitutionalSession(nonce = 'nonce') {
+    userHooks.useSSOSessionQuery.mockReturnValue({
+      data: { user: { id: 'principal', affiliation: 'pucv.cl' }, logoutNonce: nonce }, refetch: jest.fn(),
+    })
+    userHooks.useInstitutionResolve.mockReturnValue({
+      data: { registered: true, wallet: '0x123', backendUrl: 'https://gateway.example' },
+    })
+  }
+
+  test("shares one initial lookup with the modal, including failures, and accepts an explicit retry", async () => {
+    mockInstitutionalSession()
+    let finish
+    global.fetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const { result, rerender } = renderHook(() => useUser(), { wrapper: createWrapper(createTestQueryClient()) })
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1))
+    userHooks.useIsLabProvider.mockReturnValue({ data: { isLabProvider: true } })
+    rerender()
+    await act(async () => finish({ ok: false, status: 502 }))
+    await waitFor(() => expect(result.current.institutionalOnboardingStatus).toBe('unavailable'))
+    await act(async () => { await result.current.checkInstitutionalKeyStatus() })
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ stableUserId: 'principal', hasCredential: false }) })
+    await act(async () => { await result.current.checkInstitutionalKeyStatus(true) })
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+    expect(result.current.institutionalOnboardingStatus).toBe('required')
+  })
+
+  test("discards a missing-passkey result when the ceremony succeeds", async () => {
+    mockInstitutionalSession()
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ stableUserId: 'principal', hasCredential: false }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ stableUserId: 'principal', hasCredential: true }) })
+    const { result } = renderHook(() => useUser(), { wrapper: createWrapper(createTestQueryClient()) })
+    await waitFor(() => expect(result.current.institutionalOnboardingStatus).toBe('required'))
+    act(() => result.current.handleOnboardingComplete())
+    await act(async () => { await result.current.checkInstitutionalKeyStatus() })
+    expect(result.current.institutionalOnboardingStatus).toBe('completed')
+    expect(global.fetch).toHaveBeenCalledTimes(2)
+  })
+
+  test("aborts pending checks on logout and does not reopen the modal", async () => {
+    mockInstitutionalSession()
+    let finish
+    global.fetch.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    const { result } = renderHook(() => useUser(), { wrapper: createWrapper(createTestQueryClient()) })
+    await waitFor(() => expect(global.fetch).toHaveBeenCalledTimes(1))
+    const { signal } = global.fetch.mock.calls[0][1]
+    global.fetch.mockResolvedValueOnce({ ok: true, json: async () => ({ success: true }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ user: null }) })
+    await act(async () => {
+      const logout = result.current.logoutSSO()
+      finish({ ok: false })
+      expect(await logout).toBe(true)
+      userHooks.useSSOSessionQuery.mockReturnValue({ data: { user: null, isSSO: false } })
+    })
+    expect(signal.aborted).toBe(true)
+    expect(result.current.showOnboardingModal).toBe(false)
+    expect(global.fetch.mock.calls.map(([url]) => url)).toEqual([
+      '/api/onboarding/webauthn/key-status', '/api/auth/logout', '/api/auth/sso/session',
+    ])
+  })
+
+  test.each([403, 200])("refuses to report an unconfirmed logout (HTTP %i)", async status => {
+    userHooks.useSSOSessionQuery.mockReturnValue({
+      data: { user: { id: 'principal' }, logoutNonce: 'nonce' }, refetch: jest.fn(),
+    })
+    const { result } = renderHook(() => useUser(), { wrapper: createWrapper(createTestQueryClient()) })
+    global.fetch.mockResolvedValueOnce({ ok: status === 200, status, json: async () => ({ success: true }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ user: { id: 'principal' } }) })
+    await act(async () => { expect(await result.current.logoutSSO()).toBe(false) })
+    expect(result.current.isSSO).toBe(true)
+  })
 
   test("provides default unauthenticated state", () => {
     const queryClient = createTestQueryClient();

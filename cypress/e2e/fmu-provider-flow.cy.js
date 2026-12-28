@@ -72,13 +72,7 @@ describe("FMU Provider - Create FMU resource", () => {
   };
 
   const openAddNewLabModal = () => {
-    cy.get("body").then(($body) => {
-      const hasOpenDialog = $body.find('[role="dialog"]').length > 0;
-      if (!hasOpenDialog) {
-        cy.contains("button", "Add New Lab").should("be.visible").click();
-      }
-    });
-
+    cy.contains("button", "Add New Lab").should("be.visible").click();
     cy.contains("h2", "Add New Lab").should("be.visible");
   };
 
@@ -92,6 +86,7 @@ describe("FMU Provider - Create FMU resource", () => {
       body: {
         user: {
           nameID: "sim-provider@institution.edu",
+          eduPersonPrincipalName: "sim-provider@institution.edu",
           name: "Simulation Provider",
           email: "sim-provider@institution.edu",
           institutionName: "Simulation University",
@@ -99,6 +94,7 @@ describe("FMU Provider - Create FMU resource", () => {
           role: "faculty",
         },
         isSSO: true,
+        logoutNonce: "sim-provider-session",
       },
     }).as("getSession");
 

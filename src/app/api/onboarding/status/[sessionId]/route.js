@@ -7,6 +7,8 @@
  * @module app/api/onboarding/status/[sessionId]
  */
 
+import { randomUUID } from 'node:crypto'
+import { institutionalFailure } from '@/utils/api/institutionalFailure'
 import { NextResponse } from 'next/server'
 import { cookies } from 'next/headers'
 import { getSessionFromCookies } from '@/utils/auth/sessionCookie'
@@ -28,6 +30,7 @@ const checkRate = createRateLimiter({ operation: 'onboarding-status', windowMs: 
  * @returns {Response} Session status from the institutional backend
  */
 export async function GET(request, { params }) {
+  const trace = { correlationId: randomUUID() }
   try {
     const { sessionId } = await params
 
@@ -52,12 +55,24 @@ export async function GET(request, { params }) {
     if (rateLimitResponse) return rateLimitResponse
 
     const context = await getOnboardingContext()
+    trace.institutionId = context.institutionId
     const upstream = await institutionalBackendFetch(
       `${context.backendUrl}/onboarding/webauthn/status/${encodeURIComponent(sessionId)}`,
-      { headers: await createOnboardingBackendHeaders(context), cache: 'no-store' },
+      { headers: { ...await createOnboardingBackendHeaders(context), 'X-Correlation-ID': trace.correlationId }, cache: 'no-store' },
     )
-    if (!upstream.ok) {
+    if (upstream.status === 404) {
       return NextResponse.json({ sessionId, status: 'PENDING', source: 'marketplace' })
+    }
+    if (!upstream.ok) {
+      return publicErrorResponse({
+        ...trace,
+        status: 502,
+        upstreamStatus: upstream.status,
+        code: 'ONBOARDING_STATUS_UNAVAILABLE',
+        message: 'The onboarding status could not be checked.',
+        error: new Error('Institutional ceremony status unavailable'),
+        context: 'onboarding-status',
+      })
     }
     return NextResponse.json(toPublicOnboardingResult(await upstream.json(), 'institutional-backend'))
 
@@ -67,11 +82,13 @@ export async function GET(request, { params }) {
     }
     devLog.error('[Onboarding/Status] Error:', sanitizeErrorForLog(error))
     return publicErrorResponse({
-      status: 500,
+      status: 502,
       code: 'ONBOARDING_STATUS_FAILED',
       message: 'The onboarding status could not be checked.',
       error,
       context: 'onboarding-status',
+      ...trace,
+      ...institutionalFailure(error),
     })
   }
 }

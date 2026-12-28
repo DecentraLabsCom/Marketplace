@@ -230,6 +230,51 @@ describe('SAML routes', () => {
     expect(createSession).not.toHaveBeenCalled()
   })
 
+  test('sends a browser to a safe GET after a failed exchange and correlates without leaking identity', async () => {
+    const log = jest.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      consumeSamlLoginTransaction.mockResolvedValue({ returnTo: '/userdashboard' })
+      consumeSamlAssertionId.mockResolvedValue(true)
+      parseSAMLResponse.mockResolvedValue({ affiliation: 'pucv.cl', eduPersonPrincipalName: 'user@pucv.cl' })
+      resolveInstitutionalBackendUrl.mockResolvedValue('https://gateway.example')
+      createInstitutionalSessionCredential.mockRejectedValueOnce(Object.assign(
+        new Error('user@pucv.cl private detail'), { status: 401, upstreamStatus: 401, code: 'institutional_identity_mismatch' },
+      ))
+      const response = await POST({
+        headers: new Headers({ accept: 'text/html' }),
+        nextUrl: new URL('https://market.example/api/auth/sso/saml2/callback'),
+        text: async () => new URLSearchParams({ SAMLResponse: encodeResponse(validResponseXml), RelayState: 'relay' }).toString(),
+      })
+      expect(response.status).toBe(303)
+      const location = new URL(response.headers.get('location'))
+      expect(location.pathname).toBe('/api/auth/sso/saml2/recovery')
+      const correlationId = response.headers.get('x-correlation-id')
+      expect(correlationId).toMatch(/^[a-f0-9-]{36}$/)
+      expect(location.searchParams.get('ref')).toBe(correlationId)
+      expect(createInstitutionalSessionCredential).toHaveBeenCalledWith(expect.objectContaining({ correlationId }))
+      expect(log).toHaveBeenCalledWith('[SAML] Access failed', expect.objectContaining({
+        stage: 'institutional-session', upstreamStatus: 401, institutionId: 'pucv.cl', correlationId,
+      }))
+      expect(JSON.stringify(log.mock.calls) + location.href).not.toMatch(/user@|private detail|SAMLResponse|RelayState/)
+      expect(createSession).not.toHaveBeenCalled()
+    } finally { log.mockRestore() }
+  })
+
+  test('does not open a local-only session when the registry fails', async () => {
+    consumeSamlLoginTransaction.mockResolvedValue({})
+    consumeSamlAssertionId.mockResolvedValue(true)
+    parseSAMLResponse.mockResolvedValue({ affiliation: 'pucv.cl' })
+    resolveInstitutionalBackendUrl.mockRejectedValueOnce(new Error('RPC issue'))
+    const response = await POST({
+      headers: new Headers(),
+      nextUrl: new URL('https://market.example/api/auth/sso/saml2/callback'),
+      text: async () => new URLSearchParams({ SAMLResponse: encodeResponse(validResponseXml), RelayState: 'relay' }).toString(),
+    })
+    expect(response.status).toBe(503)
+    expect(createSession).not.toHaveBeenCalled()
+    expect(createInstitutionalSessionCredential).not.toHaveBeenCalled()
+  })
+
   test('rejects a replayed or uncorrelated SAML response before parsing identity claims', async () => {
     const samlResponse = encodeResponse(validResponseXml)
     consumeSamlLoginTransaction.mockResolvedValue(null)

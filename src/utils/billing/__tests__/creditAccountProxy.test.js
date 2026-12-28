@@ -86,7 +86,7 @@ describe('institutional credit-account proxy', () => {
     expect(institutionalBackendFetch).toHaveBeenCalledWith(
       'https://gateway.example.edu/billing/credit-accounts/0x1234567890123456789012345678901234567890',
       expect.objectContaining({
-        headers: { Authorization: 'Bearer marketplace-token' },
+        headers: { Authorization: 'Bearer marketplace-token', 'X-Correlation-ID': expect.any(String) },
       }),
     )
   })

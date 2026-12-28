@@ -24,7 +24,11 @@ class BillingFetchError extends Error {
 
 const safeFetch = async (url) => {
   const res = await fetch(url, { method: 'GET', headers: { 'Content-Type': 'application/json' } });
-  if (!res.ok) throw new BillingFetchError(url, res.status);
+  if (!res.ok) {
+    const error = new BillingFetchError(url, res.status)
+    error.correlationId = res.headers?.get('X-Correlation-ID')
+    throw error
+  }
   return res.json();
 };
 
@@ -42,10 +46,10 @@ export const useCreditAccountSummary = (options = {}) => {
       devLog.log('useCreditAccountSummary – fetching', url);
       return safeFetch(url);
     },
-    enabled,
     staleTime: STALE_TIME,
-    retry: 1,
+    retry: false,
     ...options,
+    enabled,
   });
 };
 
@@ -63,10 +67,10 @@ export const useCreditLots = (options = {}) => {
       devLog.log('useCreditLots – fetching', url);
       return safeFetch(url);
     },
-    enabled,
     staleTime: STALE_TIME,
-    retry: 1,
+    retry: false,
     ...options,
+    enabled,
   });
 };
 
@@ -84,10 +88,10 @@ export const useFundingOrders = (options = {}) => {
       devLog.log('useFundingOrders – fetching', url);
       return safeFetch(url);
     },
-    enabled,
     staleTime: STALE_TIME,
-    retry: 1,
+    retry: false,
     ...options,
+    enabled,
   });
 };
 
@@ -107,10 +111,10 @@ export const useCreditMovements = (options = {}) => {
       devLog.log('useCreditMovements – fetching', url);
       return safeFetch(url);
     },
-    enabled,
     staleTime: STALE_TIME,
-    retry: 1,
+    retry: false,
     ...options,
+    enabled,
   });
 };
 
@@ -129,10 +133,10 @@ export const useInstitutionalSpendingStats = (options = {}) => {
       devLog.log('useInstitutionalSpendingStats – fetching', url);
       return safeFetch(url);
     },
-    enabled,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,
     retry: 1,
     ...options,
+    enabled,
   });
 };

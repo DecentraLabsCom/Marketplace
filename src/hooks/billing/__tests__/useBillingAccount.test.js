@@ -138,6 +138,19 @@ describe('useBillingAccount hooks', () => {
   });
 
   // ── disabled when not SSO ─────────────────────────────────────────────
+  test('cannot override session guards or retry an open circuit automatically', async () => {
+    const qc = createTestQueryClient()
+    global.fetch.mockResolvedValue({ ok: false, status: 503, headers: new Headers({ 'X-Correlation-ID': 'ref' }) })
+    const { result, rerender } = renderHook(() => useCreditLots({ enabled: true }), { wrapper: createWrapper(qc) })
+    await waitFor(() => expect(result.current.error?.correlationId).toBe('ref'))
+    expect(global.fetch).toHaveBeenCalledTimes(1)
+    mockUserData.isSSO = false
+    try {
+      rerender()
+      expect(result.current.isEnabled).toBe(false)
+    } finally { mockUserData.isSSO = true }
+  })
+
   test('hooks are disabled when user is not SSO', async () => {
     mockUserData.isSSO = false;
 

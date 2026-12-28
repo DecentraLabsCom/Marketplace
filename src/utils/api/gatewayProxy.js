@@ -416,8 +416,18 @@ export async function institutionalBackendFetch(rawUrl, init = {}) {
   if (!['http:', 'https:'].includes(url.protocol)) {
     throw new GatewayValidationError('Unsupported institutional backend protocol')
   }
-  if (await isInstitutionalCircuitOpen(url.origin)) {
-    throw new GatewayValidationError('Institutional backend circuit is open', 503)
+  // Use bounded families, never an account, credential identifier or query string.
+  const path = url.pathname
+  const family = path.endsWith('/auth/saml/session') ? 'session'
+    : path.includes('/onboarding/webauthn/') ? 'onboarding'
+      : path.includes('/billing/') ? 'billing'
+        : path.includes('/intents/') ? 'intents' : 'other'
+  const circuit = url.origin + '/' + family
+  if (await isInstitutionalCircuitOpen(circuit)) {
+    const error = new GatewayValidationError('Institutional backend circuit is open', 503)
+    error.code = 'INSTITUTIONAL_CIRCUIT_OPEN'
+    error.retryAfter = INSTITUTIONAL_CIRCUIT_COOLDOWN_SECONDS
+    throw error
   }
   const resolved = await assertInstitutionalBackendResolvesPublic(url)
   const usePlatformBlobFetch = canUsePlatformBlobFetch(url, init)
@@ -428,13 +438,13 @@ export async function institutionalBackendFetch(rawUrl, init = {}) {
       redirect: 'manual',
     }, resolved, usePlatformBlobFetch)
   } catch (error) {
-    await recordInstitutionalBackendFailure(url.origin)
+    await recordInstitutionalBackendFailure(circuit)
     throw error
   }
   if (response.status >= 500 || response.status === 429) {
-    await recordInstitutionalBackendFailure(url.origin)
+    await recordInstitutionalBackendFailure(circuit)
   } else {
-    await recordInstitutionalBackendSuccess(url.origin)
+    await recordInstitutionalBackendSuccess(circuit)
   }
   if ([301, 302, 303, 307, 308].includes(response.status)) {
     throw new GatewayValidationError('Institutional backend redirects are not allowed', 502)

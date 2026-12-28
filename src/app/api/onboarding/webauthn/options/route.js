@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { institutionalFailure } from '@/utils/api/institutionalFailure'
 import { NextResponse } from 'next/server'
 import { institutionalBackendFetch } from '@/utils/api/gatewayProxy'
 import {
@@ -9,16 +11,20 @@ import {
 import { publicErrorResponse } from '@/utils/security/publicError'
 
 export async function POST() {
+  const trace = { correlationId: randomUUID() }
   try {
     const context = await getOnboardingContext()
+    trace.institutionId = context.institutionId
     const upstream = await institutionalBackendFetch(`${context.backendUrl}/onboarding/webauthn/options`, {
       method: 'POST',
-      headers: await createOnboardingBackendHeaders(context),
+      headers: { ...await createOnboardingBackendHeaders(context), 'X-Correlation-ID': trace.correlationId },
       body: JSON.stringify(context.payload),
       cache: 'no-store',
     })
     if (!upstream.ok) {
       return publicErrorResponse({
+        ...trace,
+        upstreamStatus: upstream.status,
         status: 502,
         code: 'ONBOARDING_OPTIONS_UNAVAILABLE',
         message: 'The onboarding ceremony could not be prepared.',
@@ -28,7 +34,15 @@ export async function POST() {
     }
     const data = await upstream.json()
     if (!data?.sessionId) {
-      return publicErrorResponse({ status: 502, code: 'ONBOARDING_OPTIONS_INVALID', message: 'The onboarding ceremony could not be prepared.', context: 'onboarding-options' })
+      return publicErrorResponse({
+        ...trace,
+        upstreamStatus: upstream.status,
+        status: 502,
+        code: 'ONBOARDING_OPTIONS_INVALID',
+        message: 'The onboarding ceremony could not be prepared.',
+        error: new Error('Institutional backend returned invalid ceremony options'),
+        context: 'onboarding-options',
+      })
     }
     // The ceremony is deliberately browser-facing, but its origin is fixed to
     // the backend resolved from the authenticated institution, never upstream input.
@@ -42,6 +56,6 @@ export async function POST() {
     if (error instanceof OnboardingContextError) {
       return NextResponse.json({ error: error.message, code: error.code }, { status: error.status })
     }
-    return publicErrorResponse({ status: 502, code: 'ONBOARDING_OPTIONS_FAILED', message: 'The onboarding ceremony could not be prepared.', error, context: 'onboarding-options' })
+    return publicErrorResponse({ status: 502, code: 'ONBOARDING_OPTIONS_FAILED', message: 'The onboarding ceremony could not be prepared.', error, context: 'onboarding-options', ...trace, ...institutionalFailure(error) })
   }
 }

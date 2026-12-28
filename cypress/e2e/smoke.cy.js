@@ -12,7 +12,7 @@ describe("Smoke Test - Basic Navigation", () => {
 
   it("should load the main page correctly", () => {
     // Verify main title is visible
-    cy.contains("Explore Online Labs").should("be.visible");
+    cy.contains("h1", "Discover remote STEM laboratories").should("be.visible");
 
     // Verify login button exists
     cy.contains("button", /login/i).should("be.visible");
@@ -48,6 +48,9 @@ describe("Smoke Test - Basic Navigation", () => {
   it("should navigate to Contact page", () => {
     cy.contains("a", /contact/i).click();
     cy.location("pathname", { timeout: 15000 }).should("include", "/contact");
-    cy.contains("Contact", { timeout: 10000 }).should("be.visible");
+    cy.contains("h1", "Contact Information", { timeout: 10000 }).should("be.visible");
+    cy.get("#email").should("be.visible");
+    cy.get("#message").should("be.visible");
+    cy.contains("button", "Send Message").should("be.visible");
   });
 });

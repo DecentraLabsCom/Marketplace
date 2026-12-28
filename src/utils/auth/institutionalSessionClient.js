@@ -60,7 +60,7 @@ function normalizeSessionResponse(payload, { expectedProtocol = null } = {}) {
   }
 }
 
-async function requestSession({ backendUrl, institutionId, samlAssertion, stableUserIdMode, puc }) {
+async function requestSession({ backendUrl, institutionId, samlAssertion, stableUserIdMode, puc, correlationId }) {
   const baseUrl = normalizeInstitutionalBackendBaseUrl(backendUrl)
   const serviceToken = await createInstitutionalServiceToken({
     backendUrl: baseUrl,
@@ -72,6 +72,7 @@ async function requestSession({ backendUrl, institutionId, samlAssertion, stable
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
+      ...(correlationId && { 'X-Correlation-ID': correlationId }),
       Authorization: `Bearer ${serviceToken.token}`,
     },
     body: JSON.stringify({ samlAssertion, stableUserIdMode }),
@@ -81,6 +82,7 @@ async function requestSession({ backendUrl, institutionId, samlAssertion, stable
     const error = new Error(payload?.error || payload?.message || 'Institutional session could not be created')
     error.code = payload?.code || payload?.error || 'INSTITUTIONAL_SESSION_FAILED'
     error.status = response.status
+    error.upstreamStatus = response.status
     throw error
   }
   return normalizeSessionResponse(payload, { expectedProtocol: 'saml2' })

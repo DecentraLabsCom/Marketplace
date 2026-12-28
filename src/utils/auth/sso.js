@@ -78,7 +78,6 @@ const EXPECTED_SAML_ATTRIBUTE_KEYS = new Set([
 const SAML_ATTRIBUTE_GROUPS = {
   required: [
     { label: 'eduPersonPrincipalName', keys: ['eduPersonPrincipalName', 'urn:oid:1.3.6.1.4.1.25178.1.2.6', 'urn:oid:1.3.6.1.4.1.5923.1.1.1.6', 'ePPN'] },
-    { label: 'mail',                   keys: ['mail', 'urn:oid:0.9.2342.19200300.100.1.3'] },
   ],
   // personName is derived: displayName OR (givenName AND sn)
   personName: {
@@ -87,6 +86,7 @@ const SAML_ATTRIBUTE_GROUPS = {
     sn:          ['sn',          'urn:oid:2.5.4.4'],
   },
   optional: [
+    { label: 'mail',                       keys: ['mail', 'urn:oid:0.9.2342.19200300.100.1.3'] },
     { label: 'eduPersonTargetedID',      keys: ['eduPersonTargetedID',      'urn:oid:1.3.6.1.4.1.5923.1.1.1.10', 'ePTI'] },
     { label: 'schacHomeOrganization',    keys: ['schacHomeOrganization',    'urn:oid:1.3.6.1.4.1.25178.1.2.9',   'sHO'] },
     { label: 'eduPersonScopedAffiliation', keys: SCOPED_AFFILIATION_KEYS },
@@ -144,7 +144,7 @@ function parseScopedAffiliation(value) {
   return { role, rawDomain }
 }
 
-function logInstitutionDiagnostics({ email, homeOrganization, receivedAffiliations, validAffiliations, institutionId, effectiveScopedAffiliation }) {
+function logInstitutionDiagnostics({ correlationId, assertedInstitutionId, email, homeOrganization, receivedAffiliations, validAffiliations, institutionId, effectiveScopedAffiliation }) {
   const domains = process.env.SAML_DIAGNOSTICS_DOMAINS
   if (!domains || typeof email !== 'string') return
 
@@ -153,6 +153,8 @@ function logInstitutionDiagnostics({ email, homeOrganization, receivedAffiliatio
   if (!mailDomain || !domains.split(',').map(normalizeSamlDomain).includes(mailDomain)) return
 
   console.info('[SAML] Institution diagnostics', {
+    ...(correlationId && { correlationId }),
+    ...(assertedInstitutionId && { assertedInstitutionId: normalizeSamlDomain(assertedInstitutionId) }),
     mailDomain,
     schacHomeOrganizationPresent: Boolean(homeOrganization),
     schacHomeOrganization: normalizeSamlDomain(homeOrganization),
@@ -297,6 +299,7 @@ function getSamlIdpMetadataUrl() {
 export async function createIdentityProvider() {
   const metadataUrl = getSamlIdpMetadataUrl();
   const res = await fetch(metadataUrl);
+  if (res.ok === false) throw new Error('IdP metadata unavailable')
   const metadata = await res.text();
   
   // Parse XML
@@ -352,9 +355,17 @@ export async function createIdentityProvider() {
   return identityProvider;
 }
 
-export async function parseSAMLResponse(samlResponse) {
-  const sp = createServiceProvider();
-  const idp = await createIdentityProvider();
+export async function parseSAMLResponse(samlResponse, correlationId) {
+  let sp
+  let idp
+  try {
+    sp = createServiceProvider()
+    idp = await createIdentityProvider()
+  } catch (cause) {
+    throw Object.assign(new Error('SAML configuration unavailable', { cause }), {
+      code: sp ? 'SAML_METADATA_UNAVAILABLE' : 'SAML_SP_UNAVAILABLE',
+    })
+  }
 
   // Build a lowercase-keyed mirror of attributes for case-insensitive lookup
   const normalizeAttrs = (attributes) => {
@@ -435,18 +446,15 @@ export async function parseSAMLResponse(samlResponse) {
         'ePTI',                             // RedIRIS SIR abbreviated form
       ])
       if (!eduPersonPrincipalName) {
-        return reject(new Error(`Missing required SAML attribute: eduPersonPrincipalName. Received keys: ${Object.keys(attrs).join(', ')}`))
+        return reject(Object.assign(new Error('Missing required SAML attribute: eduPersonPrincipalName'), { code: 'MISSING_PRINCIPAL' }))
       }
       const email = getFirstAttribute(attrs, ['mail', 'urn:oid:0.9.2342.19200300.100.1.3'])
-      if (!email) {
-        return reject(new Error('Missing required SAML attribute: mail'))
-      }
       const displayName = getFirstAttribute(attrs, ['displayName', 'urn:oid:2.16.840.1.113730.3.1.241', 'dispN', 'cn']) // dispN/cn: RedIRIS SIR abbreviated forms
       const givenName = getFirstAttribute(attrs, ['givenName', 'urn:oid:2.5.4.42', 'gn'])                               // gn: RedIRIS SIR abbreviated form
       const sn = getFirstAttribute(attrs, ['sn', 'urn:oid:2.5.4.4'])
       const personName = displayName || ((givenName && sn) ? `${givenName} ${sn}` : null)
       if (!personName) {
-        return reject(new Error('Missing required SAML attribute: personName (displayName or givenName+sn)'))
+        return reject(Object.assign(new Error('Missing required SAML attribute: personName (displayName or givenName+sn)'), { code: 'MISSING_NAME' }))
       }
       const receivedScopedAffiliations = getAllAttributes(attrs, SCOPED_AFFILIATION_KEYS)
       const validScopedAffiliations = receivedScopedAffiliations.map(parseScopedAffiliation).filter(Boolean)
@@ -462,15 +470,16 @@ export async function parseSAMLResponse(samlResponse) {
         getFirstAttribute(attrs, SCOPED_AFFILIATION_KEYS),
         email,
       ])
-      // The registry lookup stays independent from the effective role. A scope can
-      // supply that role when all valid affiliations agree on a single domain.
-      const scopes = new Set(validScopedAffiliations.map(({ rawDomain }) => rawDomain))
-      // Keep role scopes exact so canonicalizing the institution key cannot merge a different scope.
+      const scopedDomains = new Set(validScopedAffiliations.map(({ rawDomain }) => rawDomain))
+      // Keep role scopes exact; only the institutional identity key collapses
+      // department domains. Without a home organization, infer a role only
+      // when every valid scoped affiliation has the same asserted domain.
       const roleDomain = normalizeSamlDomain(schacHomeOrganization) || (
-        scopes.size === 1 ? [...scopes][0] : null
+        scopedDomains.size === 1 ? [...scopedDomains][0] : null
       )
+      // Do not promote a department-scoped role to the institution scope.
       const roles = new Set(validScopedAffiliations
-        .filter(({ rawDomain }) => rawDomain === roleDomain)
+        .filter(({ rawDomain }) => roleDomain && rawDomain === roleDomain)
         .map(({ role }) => role))
       const effectiveRole = SCOPED_AFFILIATION_PRIORITY.find((role) => roles.has(role))
       const selectedAffiliation = validScopedAffiliations.find(({ role, rawDomain }) => (
@@ -481,6 +490,9 @@ export async function parseSAMLResponse(samlResponse) {
         : null
 
       logInstitutionDiagnostics({
+        correlationId,
+        // Informational only. The canonical institution always comes from the verified attributes above.
+        assertedInstitutionId: getFirstAttribute(attrs, ['institutionId']),
         email,
         homeOrganization: schacHomeOrganization,
         receivedAffiliations: receivedScopedAffiliations,

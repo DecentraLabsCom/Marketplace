@@ -41,6 +41,15 @@ describe('GET /api/auth/sso/saml2/complete', () => {
     )
   })
 
+  test('offers a fresh login when a browser reaches completion without a session', async () => {
+    requireAuth.mockRejectedValueOnce(Object.assign(new Error('expired'), { status: 401 }))
+    const response = await GET(new Request('https://market.example/api/auth/sso/saml2/complete', {
+      headers: { accept: 'text/html' },
+    }))
+    expect(response.status).toBe(303)
+    expect(new URL(response.headers.get('location')).pathname).toBe('/api/auth/sso/saml2/recovery')
+  })
+
   test('returns to the original same-origin path after SSO refresh', async () => {
     const response = await GET(new Request(
       'https://market.example/api/auth/sso/saml2/complete?returnTo=%2Freservation%2F123%3Fstep%3Dconfirm',

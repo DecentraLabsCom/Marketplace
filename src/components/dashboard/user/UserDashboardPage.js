@@ -45,6 +45,7 @@ export default function UserDashboard() {
     isProvider,
     isProviderLoading,
     institutionRegistrationStatus,
+    retryInstitution,
     address,
   } = useUser();
   const institutionName = user?.institutionName || user?.organizationName || user?.affiliation || null;
@@ -61,7 +62,7 @@ export default function UserDashboard() {
   const canFetchBookings =
     canFetchUserBookings({ isLoggedIn, isSSO }) &&
     hasResolvedInstitutionStatus &&
-    !isInstitutionUnregistered;
+    !isInstitutionUnregistered && institutionRegistrationStatus !== 'error';
   const { 
     data: userBookingsData, 
     isLoading: bookingsLoading, 
@@ -82,7 +83,7 @@ export default function UserDashboard() {
 
   // Extract bookings array from composed service response
   const userBookings = useMemo(() => 
-    userBookingsData?.bookings || [], 
+    Array.isArray(userBookingsData?.bookings) ? userBookingsData.bookings.filter(Boolean) : [],
     [userBookingsData?.bookings]
   );
   const bookingErrorInfo = userBookingsData?.errorInfo || bookingsMeta || {};
@@ -395,6 +396,24 @@ export default function UserDashboard() {
     user?.schacPersonalUniqueCode,
     user?.affiliation,
   ]);
+
+  if (isSSO && institutionRegistrationStatus === 'error') {
+    return (
+      <AccessControl message="Please log in to view your dashboard.">
+        <Container padding="sm">
+          <DashboardHeader title="User Dashboard" />
+          <section role="alert" className="mx-auto max-w-2xl rounded-xl border border-white/15 bg-white/5 p-6 text-center text-white">
+            <h2 className="text-xl font-semibold">We couldn’t verify your institution</h2>
+            <p className="my-4">Your reservations are temporarily unavailable. You can still browse the catalogue.</p>
+            <button type="button" className="rounded-lg bg-brand px-4 py-2 font-semibold" onClick={() => retryInstitution()}>
+              Retry institution check
+            </button>
+            <Link href="/" className="ml-4 underline">Browse labs</Link>
+          </section>
+        </Container>
+      </AccessControl>
+    )
+  }
 
   if (isInstitutionUnregistered) {
     return (

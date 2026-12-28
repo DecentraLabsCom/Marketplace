@@ -100,9 +100,10 @@ const hasLowAvailableCredits = (value) => {
 
 export default function CreditAccountPanel({ showProviderDetails = true }) {
   const accountQuery = useCreditAccountSummary();
-  const lotsQuery = useCreditLots({ enabled: showProviderDetails });
-  const fundingOrdersQuery = useFundingOrders({ enabled: showProviderDetails });
-  const movementsQuery = useCreditMovements({ limit: 10, enabled: showProviderDetails });
+  const loadDetails = showProviderDetails && Boolean(accountQuery.data) && !accountQuery.isError
+  const lotsQuery = useCreditLots({ enabled: loadDetails });
+  const fundingOrdersQuery = useFundingOrders({ enabled: loadDetails });
+  const movementsQuery = useCreditMovements({ limit: 10, enabled: loadDetails });
   const spendingStatsQuery = useInstitutionalSpendingStats();
   const { data: account, isLoading: accountLoading, isError: accountErrorState, error: accountError } = accountQuery;
   const { data: lots } = lotsQuery;
@@ -112,14 +113,13 @@ export default function CreditAccountPanel({ showProviderDetails = true }) {
   const [showAllMovements, setShowAllMovements] = useState(false);
 
   const detailQueries = [lotsQuery, fundingOrdersQuery, movementsQuery];
-  const hasDetailError = detailQueries.some((query) => query.isError);
+  const hasDetailError = loadDetails && detailQueries.some((query) => query.isError);
   const isMissingAccount = accountError?.status === 404 || accountError?.code === 'CREDIT_ACCOUNT_NOT_FOUND';
 
-  const retryAll = () => {
-    detailQueries.forEach((query) => query.refetch?.());
-    accountQuery.refetch?.();
-    spendingStatsQuery.refetch?.();
-  };
+  const retryAccount = () => accountQuery.refetch?.()
+  const retryDetails = () => {
+    if (loadDetails) detailQueries.filter(query => query.isError).forEach(query => query.refetch?.())
+  }
 
   const expiringLots = useMemo(() => {
     if (!Array.isArray(lots)) return [];
@@ -172,10 +172,11 @@ export default function CreditAccountPanel({ showProviderDetails = true }) {
               ? 'Your institution does not have a service-credit account yet.'
               : 'The credit service is temporarily unavailable.'}
           </p>
+          {accountError?.correlationId && <small>Support reference {accountError.correlationId}</small>}
         </div>
         <button
           type="button"
-          onClick={retryAll}
+          onClick={retryAccount}
           className="text-xs px-3 py-1.5 rounded border border-slate-500 hover:border-slate-300"
           style={{ color: 'var(--color-slate-500)' }}
         >
@@ -202,14 +203,14 @@ export default function CreditAccountPanel({ showProviderDetails = true }) {
       {accountErrorState && (
         <div role="alert" className="rounded border border-amber-400/40 bg-amber-400/10 p-3 text-xs text-amber-200">
           <p>Credit account could not be loaded. Showing the last successful data.</p>
-          <button type="button" onClick={retryAll} className="mt-2 underline">Retry</button>
+          <button type="button" onClick={retryAccount} className="mt-2 underline">Retry</button>
         </div>
       )}
 
       {hasDetailError && !accountErrorState && (
         <div role="alert" className="rounded border border-amber-400/40 bg-amber-400/10 p-3 text-xs text-amber-200">
           <p>Credit account details could not be loaded. Some sections may be incomplete.</p>
-          <button type="button" onClick={retryAll} className="mt-2 underline">Retry</button>
+          <button type="button" onClick={retryDetails} className="mt-2 underline">Retry</button>
         </div>
       )}
 

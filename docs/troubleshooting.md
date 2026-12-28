@@ -10,7 +10,7 @@ institution, approximate time and any correlation ID when contacting support.
 | Symptom | First check | Escalate to |
 | --- | --- | --- |
 | Institutional Login is unavailable | Confirm that the institution provides the configured SSO access. | Institution identity administrator |
-| An SSO user sees “Your institution is not registered yet” | Check which domain Marketplace used for the institutional wallet lookup. | Marketplace operator or institution identity administrator |
+| An SSO user sees “Your institution is not registered yet” | Check the registrable institution domain Marketplace used and confirm that the same key is registered on-chain and mapped to a backend. | Marketplace operator or institution identity administrator |
 | Registration is denied | The SSO account needs the institutional-admin entitlement or an allowed temporary faculty/staff/employee affiliation. | Institution administrator |
 | Pairing offer does not appear | Check that the operator used the current challenge, the challenge has not expired and the backend can reach Marketplace. Generate a new challenge if needed. | Backend operator |
 | Wallet or backend origin is wrong | Cancel the pairing. Correct the backend configuration and generate a new challenge; never approve a mismatched read-only value. | Institution administrator/backend operator |
@@ -28,18 +28,43 @@ contact route is the live [Contact page](https://www.decentralabs-marketplace.ap
 
 ## SAML diagnostics for Marketplace operators
 
-Set `SAML_DIAGNOSTICS_DOMAINS` to the exact email domains under investigation,
-separated by commas, and deploy. In Vercel Runtime Logs, filter for
-`POST /api/auth/sso/saml2/callback` and search for `[SAML] Institution diagnostics`.
-The entry shows the email domain, whether `schacHomeOrganization` arrived and
-its valid domain value, the scoped affiliations, the domain used for the wallet lookup,
-and the effective scoped affiliation. It omits full email addresses, personal
-identifiers, and the SAML response. Clear the variable and redeploy afterwards.
+When sign-in fails, ask for the support reference and the time including the
+time zone. Search Vercel Runtime Logs for that reference and `[SAML] Access failed`.
+The `stage` field identifies the last operation attempted. A failure at
+`institutional-session` means that Marketplace validated the assertion locally
+and reached the institutional exchange step. Only `upstreamStatus` confirms
+that an HTTP response came back. A registry failure leaves the institution's
+registration status unknown. Start a fresh sign-in from the recovery page.
+Reloading that page leaves the original SAML submission untouched.
 
-Marketplace keeps the received scoped affiliations in the server session and
-selects one effective role for the institution. `faculty` takes precedence,
-followed by `staff`, `employee`, and affiliations without provider registration
-privileges. When the home organization is absent, valid scoped affiliations must
-agree on one domain before Marketplace selects a scoped role.
+For attribute checks, set `SAML_DIAGNOSTICS_DOMAINS` to the exact email domains
+under investigation, separated by commas (for example `pucv.cl,mail.pucv.cl`),
+and deploy. Filter for `POST /api/auth/sso/saml2/callback` and search for
+`[SAML] Institution diagnostics`. This entry requires a matching mail domain
+and a successfully parsed identity. Compare `schacHomeOrganization` and the
+optional `assertedInstitutionId` with the computed registry key `institutionId`.
+The custom IdP attribute is diagnostic only. The log also shows the received
+scopes, the effective affiliation and the callback reference. It omits full
+email addresses, personal identifiers and the SAML response. Clear the variable
+and redeploy after the test.
 
-Last reviewed: 2026-12-02
+For failures after login, use the reference shown by the passkey or credit
+panel to find `[API error]`. Marketplace forwards the request reference as
+`X-Correlation-ID` to the institutional service. Each request gets a new
+reference. An upstream 502 indicates a failed service call. A local
+`INSTITUTIONAL_CIRCUIT_OPEN` response (503) skips the call until the affected
+service can be retried. Session creation, passkey checks and billing have
+independent circuits.
+
+Marketplace uses `schacHomeOrganization` first and resolves institution IDs to
+the registrable domain using public-suffix data. For example, `dept.example.edu`
+resolves to `example.edu`. Registry and backend entries must use that canonical
+institution key.
+
+Marketplace keeps the received scoped affiliations in the server session.
+A role must match the exact home organization domain. When that attribute is
+absent, all valid scoped affiliations must agree on one domain for role
+selection. `faculty` takes precedence, followed by `staff`, `employee`, and
+affiliations without provider registration privileges.
+
+Last reviewed: 2026-12-16

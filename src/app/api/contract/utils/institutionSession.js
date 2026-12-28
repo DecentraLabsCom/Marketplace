@@ -6,51 +6,12 @@
 import { BadRequestError } from '@/utils/auth/guards'
 import { isAddress } from 'viem'
 import { getPucHashFromSession } from '@/utils/auth/puc'
-import { resolveInstitutionDomainFromSession } from '@/utils/auth/institutionDomain'
+import {
+  normalizeInstitutionDomain,
+  resolveInstitutionDomainFromSession,
+} from '@/utils/auth/institutionDomain'
 
 const ZERO_ADDRESS = '0x0000000000000000000000000000000000000000'
-
-/**
- * Normalizes an organization domain to lowercase with strict validation
- * @param {string} domain - The organization domain from session
- * @returns {string} Normalized domain
- * @throws {BadRequestError} If domain is invalid
- */
-function normalizeOrganizationDomain(domain) {
-  if (!domain || typeof domain !== 'string') {
-    throw new BadRequestError('SSO session missing affiliation domain')
-  }
-
-  const input = domain.trim()
-  if (input.length < 3 || input.length > 255) {
-    throw new BadRequestError('Invalid organization domain length')
-  }
-
-  let normalized = ''
-  for (let i = 0; i < input.length; i += 1) {
-    let code = input.charCodeAt(i)
-
-    // Uppercase A-Z -> lowercase a-z
-    if (code >= 0x41 && code <= 0x5a) {
-      code += 32
-    }
-
-    const ch = String.fromCharCode(code)
-
-    const isLower = code >= 0x61 && code <= 0x7a
-    const isDigit = code >= 0x30 && code <= 0x39
-    const isDash = ch === '-'
-    const isDot = ch === '.'
-
-    if (!isLower && !isDigit && !isDash && !isDot) {
-      throw new BadRequestError('Invalid character in organization domain')
-    }
-
-    normalized += ch
-  }
-
-  return normalized
-}
 
 export function getSessionPucHash(session) {
   const pucHash = getPucHashFromSession(session)
@@ -72,8 +33,13 @@ export function getSessionPucHash(session) {
  */
 export async function resolveInstitutionAddressFromSession(session, contract) {
   const affiliationDomain = resolveInstitutionDomainFromSession(session)
-
-  const normalizedDomain = normalizeOrganizationDomain(affiliationDomain)
+  if (!affiliationDomain) {
+    throw new BadRequestError('SSO session missing affiliation domain')
+  }
+  const normalizedDomain = normalizeInstitutionDomain(affiliationDomain)
+  if (!normalizedDomain) {
+    throw new BadRequestError('SSO session missing a valid affiliation domain')
+  }
   const wallet = await contract.resolveSchacHomeOrganization(normalizedDomain)
   const lowerWallet = wallet?.toLowerCase?.() || wallet
 

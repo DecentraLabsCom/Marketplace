@@ -43,6 +43,19 @@ describe('institutional WebAuthn proxy routes', () => {
     createOnboardingBackendHeaders.mockResolvedValue({ Authorization: 'Bearer server-token' })
   })
 
+  test('preserves local circuit cooldown and correlates the request before forwarding', async () => {
+    institutionalBackendFetch.mockRejectedValueOnce(Object.assign(new Error('circuit'), {
+      code: 'INSTITUTIONAL_CIRCUIT_OPEN', retryAfter: 60, status: 503,
+    }))
+    const response = await getKeyStatus()
+    expect(response.status).toBe(503)
+    const id = institutionalBackendFetch.mock.calls[0][1].headers['X-Correlation-ID']
+    expect(id).toMatch(/^[a-f0-9-]{36}$/)
+    expect(publicErrorResponse).toHaveBeenCalledWith(expect.objectContaining({
+      correlationId: id, headers: { 'Retry-After': '60' }, institutionId: 'example.edu',
+    }))
+  })
+
   test('records the upstream status when key-status is unavailable', async () => {
     institutionalBackendFetch.mockResolvedValue(new Response('{}', { status: 404 }))
 

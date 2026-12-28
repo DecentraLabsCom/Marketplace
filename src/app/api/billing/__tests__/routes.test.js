@@ -123,6 +123,7 @@ describe('institutional billing HTTP routes', () => {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${SERVICE_TOKEN}`,
+          'X-Correlation-ID': expect.stringMatching(/^[a-f0-9-]{36}$/),
         },
         cache: 'no-store',
       }),

@@ -1,50 +1,9 @@
 import { NextResponse } from 'next/server';
+import { readWithRpcRecovery } from '@/server/contract/readWithRpcRecovery'
 import { getContractInstance } from '../../utils/contractInstance';
-import devLog from '@/utils/dev/logger';
+import { resolveInstitutionalBackendUrl } from '@/utils/onboarding/institutionalBackend'
 import { publicErrorResponse } from '@/utils/security/publicError'
-
-/**
- * Normalize schacHomeOrganization-style domains using the same rules
- * as LibInstitutionalOrg.normalizeOrganization (lowercase + charset).
- * This must stay in sync with the Solidity implementation.
- * @param {string} domain
- * @returns {string}
- */
-function normalizeOrganizationDomain(domain) {
-  if (!domain || typeof domain !== 'string') {
-    throw new Error('Organization domain is required');
-  }
-
-  const input = domain.trim();
-  if (input.length < 3 || input.length > 255) {
-    throw new Error('Invalid organization domain length');
-  }
-
-  let normalized = '';
-  for (let i = 0; i < input.length; i += 1) {
-    let code = input.charCodeAt(i);
-
-    // Uppercase A-Z -> lowercase a-z
-    if (code >= 0x41 && code <= 0x5a) {
-      code += 32;
-    }
-
-    const ch = String.fromCharCode(code);
-
-    const isLower = code >= 0x61 && code <= 0x7a;
-    const isDigit = code >= 0x30 && code <= 0x39;
-    const isDash = ch === '-';
-    const isDot = ch === '.';
-
-    if (!isLower && !isDigit && !isDash && !isDot) {
-      throw new Error('Invalid character in organization domain');
-    }
-
-    normalized += ch;
-  }
-
-  return normalized;
-}
+import { normalizeInstitutionDomain } from '@/utils/auth/institutionDomain'
 
 /**
  * Resolve an institution wallet from schacHomeOrganization-like domain.
@@ -64,7 +23,8 @@ export async function GET(request) {
 
     let normalized;
     try {
-      normalized = normalizeOrganizationDomain(domain);
+      normalized = normalizeInstitutionDomain(domain);
+      if (!normalized) throw new Error('Invalid institution domain');
     } catch (err) {
       return publicErrorResponse({
         status: 400,
@@ -78,48 +38,21 @@ export async function GET(request) {
     const contract = await getContractInstance();
 
     // InstitutionalOrgRegistryFacet.resolveSchacHomeOrganization(string)
-    const wallet = await contract.resolveSchacHomeOrganization(normalized);
-    let backendUrl = null;
-    try {
-      if (typeof contract.getSchacHomeOrganizationBackend === 'function') {
-        const rawBackend = await contract.getSchacHomeOrganizationBackend(normalized);
-        if (rawBackend && typeof rawBackend === 'string') {
-          let cleaned = rawBackend.trim();
-          while (cleaned.endsWith('/')) {
-            cleaned = cleaned.slice(0, -1);
-          }
-          if (cleaned.endsWith('/auth')) {
-            cleaned = cleaned.slice(0, -5);
-          }
-          backendUrl = cleaned || null;
-        }
-      }
-    } catch (err) {
-      devLog.warn('[API] institution/resolve: backend lookup failed', err);
-    }
-
-    devLog.log(
-      '[API] institution/resolve:',
-      domain,
-      'normalized:',
-      normalized,
-      'wallet:',
-      wallet,
-    );
-
+    const wallet = await readWithRpcRecovery(contract, current => current.resolveSchacHomeOrganization(normalized))
     if (!wallet || wallet === '0x0000000000000000000000000000000000000000') {
       return NextResponse.json(
         {
           domain: normalized,
           wallet: null,
           registered: false,
-          backendUrl,
-          hasBackend: Boolean(backendUrl),
+          backendUrl: null,
+          hasBackend: false,
         },
         { status: 200 },
       );
     }
 
+    const backendUrl = await resolveInstitutionalBackendUrl(normalized)
     return NextResponse.json(
       {
         domain: normalized,
@@ -130,12 +63,12 @@ export async function GET(request) {
       },
       { status: 200 },
     );
-  } catch (error) {
+  } catch {
     return publicErrorResponse({
-      status: 500,
-      code: 'INSTITUTION_RESOLVE_FAILED',
+      status: 503,
+      code: 'INSTITUTION_REGISTRY_UNAVAILABLE',
       message: 'The institution could not be resolved.',
-      error,
+      error: new Error('Institution registry unavailable'),
       context: 'institution-resolve',
     });
   }

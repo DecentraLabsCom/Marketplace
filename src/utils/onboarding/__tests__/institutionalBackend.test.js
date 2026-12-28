@@ -57,20 +57,31 @@ describe('institutionalBackend', () => {
     await expect(hasInstitutionalBackend('uned.es')).resolves.toBe(true)
   })
 
-  test('does not guess a registrable parent domain from the last two labels', async () => {
+  test('collapses subdomains to the registrable institution domain for lookup', async () => {
     mockContract.getSchacHomeOrganizationBackend
       .mockResolvedValue('')
 
     const resolved = await resolveInstitutionalBackendUrl('dept.university.ac.uk')
     expect(resolved).toBeNull()
     expect(mockContract.getSchacHomeOrganizationBackend).toHaveBeenCalledTimes(1)
-    expect(mockContract.getSchacHomeOrganizationBackend).toHaveBeenCalledWith('dept.university.ac.uk')
+    expect(mockContract.getSchacHomeOrganizationBackend).toHaveBeenCalledWith('university.ac.uk')
     expect(mockContract.getSchacHomeOrganizationBackend).not.toHaveBeenCalledWith('ac.uk')
   })
 
-  test('returns null if contract lookup fails', async () => {
+  test('distinguishes an RPC outage from an absent backend', async () => {
     mockContract.getSchacHomeOrganizationBackend.mockRejectedValueOnce(new Error('fail'))
-    await expect(resolveInstitutionalBackendUrl('uned.es')).resolves.toBeNull()
+    await expect(resolveInstitutionalBackendUrl('uned.es')).rejects.toMatchObject({
+      status: 503, code: 'INSTITUTION_REGISTRY_UNAVAILABLE',
+    })
+  })
+
+  test('retries one transient timeout and never caches a failed lookup as an absent backend', async () => {
+    const timeout = Object.assign(new Error('request timeout'), { code: 'TIMEOUT' })
+    mockContract.getSchacHomeOrganizationBackend.mockRejectedValueOnce(timeout)
+      .mockRejectedValueOnce(timeout).mockResolvedValueOnce('https://gateway.pucv.cl')
+    await expect(resolveInstitutionalBackendUrl('pucv.cl')).rejects.toMatchObject({ status: 503 })
+    expect(mockContract.getSchacHomeOrganizationBackend).toHaveBeenCalledTimes(2)
+    await expect(resolveInstitutionalBackendUrl('pucv.cl')).resolves.toBe('https://gateway.pucv.cl')
   })
 
   test('uses cache until the TTL and observes an on-chain backend change afterwards', async () => {

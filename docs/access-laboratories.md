@@ -52,6 +52,14 @@ The session may expire after a period of inactivity or when the institution's
 SSO session ends. If Marketplace asks you to sign in again, complete
 Institutional Login before retrying the reservation or access request.
 
+For WebAuthn authorization, hover over your account details in the top
+navigation and choose **Add passkey**. Keyboard users can focus the account
+details; on touch devices, tap them. On Windows, Windows Hello can use
+your Windows Hello PIN or biometrics to unlock the passkey. The PIN remains on
+your device and is never sent to Marketplace. Adding a passkey keeps your
+existing passkey available. If Windows Hello is not configured on your PC,
+set it up first in **Windows Settings → Accounts → Sign-in options**.
+
 If SSO succeeds but your institution has not registered an institutional
 wallet with DecentraLabs as a consumer or provider, you can still browse the
 Marketplace catalogue. The User Dashboard explains the registration status each

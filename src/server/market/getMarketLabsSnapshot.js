@@ -3,6 +3,7 @@ import { buildEnrichedLab, collectMetadataImages } from '@/hooks/lab/labEnrichme
 import { isLocalMetadataUri, loadMetadataDocument } from '@/utils/metadata/metadataPolicy';
 import { resolveProviderMetadataOrigins } from '@/utils/metadata/providerMetadataOrigins';
 import { toPublicMarketLab } from '@/utils/market/publicLabDto';
+import { readWithRpcRecovery } from '@/server/contract/readWithRpcRecovery'
 import { getAllLabProviders } from '@/server/contract/getAllLabProviders';
 import {
   DEFAULT_MARKET_PAGE_SIZE,
@@ -222,10 +223,13 @@ const getMarketLabsSnapshotUncached = async ({
     returnedLabs: 0,
   };
   const contract = await getContractInstance();
-  const measuredContract = createMeasuredContract(contract, metrics);
+  let measuredContract = createMeasuredContract(contract, metrics);
 
   const [paginatedLabsResult, providersResult] = await Promise.allSettled([
-    measuredContract.getLabsPaginated(cursor, limit),
+    readWithRpcRecovery(contract, current => {
+      if (current !== contract) measuredContract = createMeasuredContract(current, metrics)
+      return measuredContract.getLabsPaginated(cursor, limit)
+    }),
     getAllLabProviders(measuredContract),
   ]);
 

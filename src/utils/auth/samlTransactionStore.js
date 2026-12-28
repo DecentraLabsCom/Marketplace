@@ -26,6 +26,7 @@ export function normalizeSamlReturnTo(value) {
     normalized.length > MAX_RETURN_TO_LENGTH ||
     !normalized.startsWith('/') ||
     normalized.startsWith('//') ||
+    /[\r\n\t]/.test(normalized) ||
     normalized.includes('\\')
   ) return null
   return normalized

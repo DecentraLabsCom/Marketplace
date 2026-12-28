@@ -289,12 +289,16 @@ describe("useUserCacheUpdates hook", () => {
     });
 
     test("removes reservation and booking caches and their persisted snapshot", () => {
+      queryClient.setQueryData(['billing', 'creditAccount', '0xUser456'], { available: 10 })
+      queryClient.setQueryData(['contract', 'institutionalSpendingStats', '0xUser456'], { available: 2 })
       queryClient.setQueryData(["reservations", "user", "0xUser456"], [{ id: 1 }]);
       queryClient.setQueryData(["bookings", "upcoming", "0xUser456"], [{ id: 2 }]);
       const { result } = renderHook(() => useUserCacheUpdates(), { wrapper });
 
       result.current.clearSSOSession();
 
+      expect(queryClient.getQueryData(['billing', 'creditAccount', '0xUser456'])).toBeUndefined()
+      expect(queryClient.getQueryData(['contract', 'institutionalSpendingStats', '0xUser456'])).toBeUndefined()
       expect(queryClient.getQueryData(["reservations", "user", "0xUser456"])).toBeUndefined();
       expect(queryClient.getQueryData(["bookings", "upcoming", "0xUser456"])).toBeUndefined();
       expect(clearPersistedQueryCache).toHaveBeenCalledTimes(1);

@@ -33,7 +33,7 @@ describe('CI and dependency reproducibility configuration', () => {
   test('pins the patched source-map-js version in the production dependency tree', () => {
     const lockfile = JSON.parse(readRepositoryFile('package-lock.json'));
 
-    expect(lockfile.packages['node_modules/source-map-js'].version).toBe('1.2.2');
+    expect(lockfile.packages['node_modules/source-map-js'].version).toBe('1.3.0');
   });
 
   test('keeps the Next test bootstrap on the JavaScript project configuration', () => {

@@ -9,7 +9,7 @@
 
 'use client'
 
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import PropTypes from 'prop-types'
 import { useInstitutionalOnboarding, OnboardingState } from '@/hooks/user/useInstitutionalOnboarding'
 import { Button } from '@/components/ui/Button'
@@ -65,6 +65,7 @@ Spinner.propTypes = {
  */
 export function InstitutionalOnboardingModal({ 
   isOpen, 
+  additionalPasskeyMode = false,
   onClose, 
   onComplete,
   onSkip,
@@ -72,6 +73,7 @@ export function InstitutionalOnboardingModal({
   const {
     state,
     error,
+    supportReference,
     isLoading,
     isCompleted,
     hasBackend,
@@ -81,13 +83,19 @@ export function InstitutionalOnboardingModal({
     redirectToCeremony,
     checkOnboardingStatus,
     reset,
-  } = useInstitutionalOnboarding({ autoPoll: true, autoCheck: isOpen })
+  } = useInstitutionalOnboarding({
+    autoPoll: true,
+    autoCheck: isOpen && !additionalPasskeyMode,
+  })
 
   // Notify parent only when an onboarding ceremony actually completes.
   // "Advisory" paths can report isCompleted=true (IB has credential) but
   // still need to keep this modal open for the user.
+  const completionReported = useRef(false)
   useEffect(() => {
-    if (state === OnboardingState.COMPLETED && isCompleted && onComplete) {
+    if (state !== OnboardingState.COMPLETED) completionReported.current = false
+    else if (!completionReported.current && isCompleted && onComplete) {
+      completionReported.current = true
       onComplete()
     }
   }, [state, isCompleted, onComplete])
@@ -124,6 +132,45 @@ export function InstitutionalOnboardingModal({
 
   // Render content based on state
   const renderContent = () => {
+    if (additionalPasskeyMode && ![
+      OnboardingState.INITIATING,
+      OnboardingState.REDIRECTING,
+      OnboardingState.AWAITING_COMPLETION,
+      OnboardingState.POLLING,
+    ].includes(state)) {
+      return (
+        <div className="space-y-4">
+          <div className="text-center">
+            <h3 className="text-lg font-semibold text-gray-900 mb-2">
+              Add a passkey for this device
+            </h3>
+            <p className="text-gray-600 text-sm">
+              Register through your institution&apos;s secure page. On Windows,
+              use Windows Hello with your PIN or biometrics; the PIN stays on
+              this device. Set it up in Windows Settings under Accounts and
+              Sign-in options if needed.
+            </p>
+          </div>
+
+          {error && (
+            <p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">
+              {error}
+              {supportReference && <small className="block">Support reference {supportReference}</small>}
+            </p>
+          )}
+
+          <div className="flex justify-end gap-3 pt-2">
+            <Button variant="secondary" onClick={handleClose}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleRegisterHere} disabled={!hasBackend}>
+              Continue
+            </Button>
+          </div>
+        </div>
+      )
+    }
+
     const advisoryNeeded =
       keyStatus?.hasCredential &&
       keyStatus?.hasPlatformCredential === false &&
@@ -331,13 +378,14 @@ export function InstitutionalOnboardingModal({
               <p className="text-gray-600 text-sm">
                 Your institution&apos;s service is temporarily unavailable. You can still browse the Marketplace and view labs, but you can&apos;t book, manage reservations, or start a lab session right now.
               </p>
+              {supportReference && <small className="block mt-3 text-gray-500">Support reference {supportReference}</small>}
             </div>
 
             <div className="flex gap-3 justify-end pt-2">
               <Button variant="secondary" onClick={handleClose}>
                 Continue browsing
               </Button>
-              <Button variant="primary" onClick={checkOnboardingStatus}>
+              <Button variant="primary" onClick={() => checkOnboardingStatus()}>
                 Try again
               </Button>
             </div>
@@ -355,6 +403,7 @@ export function InstitutionalOnboardingModal({
             <h3 className="text-lg font-semibold text-gray-900 mb-2">Setup Failed</h3>
             <p className="text-gray-600 text-sm text-center mb-2">
               {error || 'Something went wrong during the setup process.'}
+              {supportReference && <small className="block">Support reference {supportReference}</small>}
             </p>
             <div className="flex gap-3 mt-4">
               <Button variant="secondary" onClick={handleClose}>
@@ -372,8 +421,9 @@ export function InstitutionalOnboardingModal({
     }
   }
 
-  const modalTitle =
-    state === OnboardingState.IDLE || state === OnboardingState.CHECKING
+  const modalTitle = additionalPasskeyMode
+    ? 'Add a Passkey'
+    : state === OnboardingState.IDLE || state === OnboardingState.CHECKING
       ? 'Checking your access'
       : state === OnboardingState.STATUS_UNAVAILABLE
         ? 'Temporary service issue'
@@ -403,6 +453,7 @@ export function InstitutionalOnboardingModal({
 
 InstitutionalOnboardingModal.propTypes = {
   isOpen: PropTypes.bool.isRequired,
+  additionalPasskeyMode: PropTypes.bool,
   onClose: PropTypes.func.isRequired,
   onComplete: PropTypes.func,
   onSkip: PropTypes.func,

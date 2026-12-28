@@ -1,6 +1,4 @@
-import { useState, useEffect } from 'react'
 import { useInstitutionResolve } from '@/hooks/user/useUsers'
-import devLog from '@/utils/dev/logger'
 
 /**
  * Resolves whether the user's institution is registered on-chain and derives
@@ -12,58 +10,23 @@ import devLog from '@/utils/dev/logger'
  * @returns {{ institutionRegistrationStatus: string|null, institutionRegistrationWallet: string|null, institutionBackendUrl: string|null }}
  */
 export function useInstitutionRegistration(isSSO, user, institutionDomain) {
-  const [institutionRegistrationStatus, setInstitutionRegistrationStatus] = useState(null)
-  const [institutionRegistrationWallet, setInstitutionRegistrationWallet] = useState(null)
-  const [institutionBackendUrl, setInstitutionBackendUrl] = useState(null)
-
-  const {
-    data: institutionData,
-    isLoading: isInstitutionResolveLoading,
-    error: institutionResolveError,
-  } = useInstitutionResolve(institutionDomain, {
-    enabled: isSSO && Boolean(user) && Boolean(institutionDomain),
+  const enabled = Boolean(isSSO && user)
+  const { data, isLoading, error, refetch } = useInstitutionResolve(institutionDomain, {
+    enabled: enabled && Boolean(institutionDomain),
   })
 
-  useEffect(() => {
-    if (!isSSO || !user) {
-      setInstitutionRegistrationStatus(null)
-      setInstitutionRegistrationWallet(null)
-      setInstitutionBackendUrl(null)
-      return
-    }
-
-    if (!institutionDomain) {
-      setInstitutionRegistrationStatus('error')
-      setInstitutionRegistrationWallet(null)
-      setInstitutionBackendUrl(null)
-      return
-    }
-
-    if (isInstitutionResolveLoading) {
-      setInstitutionRegistrationStatus('checking')
-      return
-    }
-
-    if (institutionResolveError) {
-      devLog.warn('[InstitutionRegistration] Resolve failed:', institutionResolveError)
-      setInstitutionRegistrationStatus('error')
-      setInstitutionRegistrationWallet(null)
-      setInstitutionBackendUrl(null)
-      return
-    }
-
-    if (institutionData) {
-      if (institutionData.registered) {
-        setInstitutionRegistrationStatus('registered')
-        setInstitutionRegistrationWallet(institutionData.wallet || null)
-        setInstitutionBackendUrl(institutionData.backendUrl || null)
-      } else {
-        setInstitutionRegistrationStatus('unregistered')
-        setInstitutionRegistrationWallet(null)
-        setInstitutionBackendUrl(null)
-      }
-    }
-  }, [isSSO, user, institutionDomain, institutionData, isInstitutionResolveLoading, institutionResolveError])
-
-  return { institutionRegistrationStatus, institutionRegistrationWallet, institutionBackendUrl }
+  // Derive from the current query so a previous account's URL is never used
+  // while a new institution is resolving.
+  let status = null
+  if (enabled) {
+    if (!institutionDomain || error) status = 'error'
+    else if (isLoading || !data) status = 'checking'
+    else status = data.registered ? 'registered' : 'unregistered'
+  }
+  return {
+    institutionRegistrationStatus: status,
+    institutionRegistrationWallet: status === 'registered' ? data.wallet || null : null,
+    institutionBackendUrl: status === 'registered' ? data.backendUrl || null : null,
+    retryInstitution: refetch,
+  }
 }

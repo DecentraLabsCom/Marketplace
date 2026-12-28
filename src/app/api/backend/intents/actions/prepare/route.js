@@ -47,6 +47,7 @@ import { resolveInstitutionAddressFromSession } from '@/app/api/contract/utils/i
 import { calculateReservationTotal } from '@/utils/pricing/pricingUnits'
 import { getCachedAdminAddress, getCachedIntentExecutorForInstitution } from '@/utils/intents/prepareCache'
 import devLog from '@/utils/dev/logger'
+import { institutionalFailure } from '@/utils/api/institutionalFailure'
 import { publicErrorResponse } from '@/utils/security/publicError'
 import { createRateLimiter, createRateLimitResponse } from '@/utils/api/rateLimit'
 import { cancellationStateError, hasCancellationOwnership } from '@/utils/intents/cancellationOwnership'
@@ -658,6 +659,7 @@ export async function POST(request) {
       message: 'The intent request could not be prepared.',
       error,
       context: 'intent-prepare',
+      ...institutionalFailure(error),
     })
   }
 }
