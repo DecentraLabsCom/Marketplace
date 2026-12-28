@@ -299,7 +299,7 @@ function getSamlIdpMetadataUrl() {
 export async function createIdentityProvider() {
   const metadataUrl = getSamlIdpMetadataUrl();
   const res = await fetch(metadataUrl);
-  if (res.ok === false) throw new Error('IdP metadata unavailable')
+  if (res.ok === false) throw new Error('IdP metadata unavailable');
   const metadata = await res.text();
   
   // Parse XML

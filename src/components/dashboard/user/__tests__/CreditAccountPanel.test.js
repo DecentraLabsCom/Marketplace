@@ -11,7 +11,7 @@ const mockAccount = {
   expired: '0',
 };
 
-const mockLotsRefetch = jest.fn()
+const mockLotsRefetch = jest.fn();
 const mockLots = [];
 const mockFundingOrders = [];
 const mockMovements = [];
@@ -96,7 +96,7 @@ describe('CreditAccountPanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('request-ref')
     fireEvent.click(screen.getByRole('button', { name: /retry/i }))
     expect(mockLotsRefetch).not.toHaveBeenCalled()
-  })
+  });
 
   test('shows an account load error and retry control without a technical timestamp', () => {
     accountData = { ...mockAccount };
