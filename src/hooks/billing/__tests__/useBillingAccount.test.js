@@ -149,7 +149,7 @@ describe('useBillingAccount hooks', () => {
       rerender()
       expect(result.current.isEnabled).toBe(false)
     } finally { mockUserData.isSSO = true }
-  })
+  });
 
   test('hooks are disabled when user is not SSO', async () => {
     mockUserData.isSSO = false;

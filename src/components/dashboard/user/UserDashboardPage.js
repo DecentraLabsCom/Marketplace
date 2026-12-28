@@ -412,7 +412,7 @@ export default function UserDashboard() {
           </section>
         </Container>
       </AccessControl>
-    )
+    );
   }
 
   if (isInstitutionUnregistered) {
